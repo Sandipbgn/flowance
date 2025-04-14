@@ -1,0 +1,10 @@
+# server folder
+server/node_modules
+server/dist
+server/.env
+server/.env.local
+server/.env.development
+
+#mobile folder (flutter)
+mobile/.dart_tool
+mobile/.idea

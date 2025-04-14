@@ -1,0 +1,15 @@
+export const environment = {
+  port: parseInt(process.env.PORT, 10) || 3000,
+  jwtSecret: process.env.JWT_SECRET || 'flowance-secret-key',
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  database: {
+    type: process.env.DB_TYPE || 'postgres',
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT, 10) || 5432,
+    username: process.env.DB_USERNAME || 'postgres',
+    password: process.env.DB_PASSWORD || 'postgres',
+    database: process.env.DB_NAME || 'flowance',
+    synchronize: process.env.DB_SYNC === 'true' || true,
+    logging: process.env.DB_LOGGING === 'true' || false,
+  },
+};

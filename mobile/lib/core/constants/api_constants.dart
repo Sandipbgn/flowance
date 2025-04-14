@@ -1,0 +1,48 @@
+class ApiConstants {
+  // Base URL
+  static const String baseUrl = 'https://api.flowance.com/v1';
+
+  // Authentication endpoints
+  static const String login = '/auth/login';
+  static const String register = '/auth/register';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String resetPassword = '/auth/reset-password';
+  static const String refreshToken = '/auth/refresh-token';
+  static const String logout = '/auth/logout';
+
+  // User endpoints
+  static const String user = '/users/profile';
+  static const String updateUser = '/users/profile';
+  static const String updatePassword = '/users/password';
+
+  // Budget endpoints
+  static const String budgets = '/budgets';
+  static const String budgetById = '/budgets/'; // Append budget ID
+  static const String budgetCategories = '/budgets/categories';
+  static const String budgetsEndpoint = '/budgets'; // Added for compatibility
+
+  // Expense endpoints
+  static const String expenses = '/expenses';
+  static const String expenseById = '/expenses/'; // Append expense ID
+  static const String expenseCategories = '/expenses/categories';
+  static const String expenseReports = '/expenses/reports';
+  static const String expensesEndpoint = '/expenses'; // Added for compatibility
+
+  // Insights endpoints
+  static const String insights = '/insights';
+  static const String spendingTrends = '/insights/spending-trends';
+  static const String savingGoals = '/insights/saving-goals';
+  static const String financialHealth = '/insights/financial-health';
+  static const String analyticsEndpoint =
+      '/analytics'; // Added for compatibility
+
+  // Default headers
+  static const Map<String, String> headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
+
+  // Timeout durations (in seconds)
+  static const int connectTimeout = 15;
+  static const int receiveTimeout = 15;
+}
