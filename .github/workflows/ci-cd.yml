@@ -2,7 +2,8 @@ name: Server CI/CD Pipeline
 
 on:
   push:
-    branches: [production]
+    branches:
+      - production
     paths:
       - 'server/**'
   workflow_dispatch:
