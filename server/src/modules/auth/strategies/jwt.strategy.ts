@@ -21,12 +21,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: any) {
     const { sub: id } = payload;
-    
+
     const user = await this.userRepository.findOne({ where: { id } });
     if (!user || !user.isActive) {
       throw new UnauthorizedException('User not found or inactive');
     }
-    
+
     return {
       id: user.id,
       email: user.email,

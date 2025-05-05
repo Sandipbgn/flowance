@@ -3,6 +3,9 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { environment } from './environment.config';
 
+// Make crypto available globally
+global.crypto = require('crypto');
+
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({

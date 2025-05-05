@@ -1,7 +1,20 @@
-import { Controller, Get, Put, Body, UseGuards, Request, ValidationPipe, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Put,
+  Body,
+  UseGuards,
+  Request,
+  ValidationPipe,
+  Param,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { UsersService } from './users.service';
-import { UpdateUserDto, UpdatePasswordDto, UserProfileDto } from './dto/user.dto';
+import {
+  UpdateUserDto,
+  UpdatePasswordDto,
+  UserProfileDto,
+} from './dto/user.dto';
 
 @Controller('users')
 export class UsersController {

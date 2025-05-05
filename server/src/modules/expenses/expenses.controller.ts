@@ -1,20 +1,28 @@
-import { 
-  Controller, 
-  Get, 
-  Post, 
-  Put, 
-  Delete, 
-  Body, 
-  Param, 
-  Query, 
-  UseGuards, 
-  Request, 
-  ValidationPipe 
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  Request,
+  ValidationPipe,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ExpensesService } from './expenses.service';
-import { CreateExpenseDto, UpdateExpenseDto, ExpenseFilterDto } from './dto/expense.dto';
-import { CreateBudgetDto, UpdateBudgetDto, BudgetFilterDto } from './dto/budget.dto';
+import {
+  CreateExpenseDto,
+  UpdateExpenseDto,
+  ExpenseFilterDto,
+} from './dto/expense.dto';
+import {
+  CreateBudgetDto,
+  UpdateBudgetDto,
+  BudgetFilterDto,
+} from './dto/budget.dto';
 import { Expense } from './entities/expense.entity';
 import { Budget } from './entities/budget.entity';
 
@@ -41,10 +49,7 @@ export class ExpensesController {
   }
 
   @Get(':id')
-  findExpenseById(
-    @Request() req,
-    @Param('id') id: string,
-  ): Promise<Expense> {
+  findExpenseById(@Request() req, @Param('id') id: string): Promise<Expense> {
     return this.expensesService.findExpenseById(req.user.id, id);
   }
 
@@ -54,14 +59,15 @@ export class ExpensesController {
     @Param('id') id: string,
     @Body(ValidationPipe) updateExpenseDto: UpdateExpenseDto,
   ): Promise<Expense> {
-    return this.expensesService.updateExpense(req.user.id, id, updateExpenseDto);
+    return this.expensesService.updateExpense(
+      req.user.id,
+      id,
+      updateExpenseDto,
+    );
   }
 
   @Delete(':id')
-  deleteExpense(
-    @Request() req,
-    @Param('id') id: string,
-  ): Promise<void> {
+  deleteExpense(@Request() req, @Param('id') id: string): Promise<void> {
     return this.expensesService.deleteExpense(req.user.id, id);
   }
 
@@ -83,10 +89,7 @@ export class ExpensesController {
   }
 
   @Get('budgets/:id')
-  findBudgetById(
-    @Request() req,
-    @Param('id') id: string,
-  ): Promise<Budget> {
+  findBudgetById(@Request() req, @Param('id') id: string): Promise<Budget> {
     return this.expensesService.findBudgetById(req.user.id, id);
   }
 
@@ -100,10 +103,7 @@ export class ExpensesController {
   }
 
   @Delete('budgets/:id')
-  deleteBudget(
-    @Request() req,
-    @Param('id') id: string,
-  ): Promise<void> {
+  deleteBudget(@Request() req, @Param('id') id: string): Promise<void> {
     return this.expensesService.deleteBudget(req.user.id, id);
   }
 
@@ -114,6 +114,10 @@ export class ExpensesController {
     @Query('year') year: number,
     @Query('month') month: number,
   ): Promise<any> {
-    return this.expensesService.getMonthlySpendingSummary(req.user.id, year, month);
+    return this.expensesService.getMonthlySpendingSummary(
+      req.user.id,
+      year,
+      month,
+    );
   }
 }

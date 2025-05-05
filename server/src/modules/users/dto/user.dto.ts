@@ -1,4 +1,10 @@
-import { IsEmail, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MinLength,
+} from 'class-validator';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -12,7 +18,7 @@ export class UpdateUserDto {
   @IsOptional()
   @IsEmail()
   email?: string;
-  
+
   @IsOptional()
   @IsString()
   profilePicture?: string;
@@ -31,23 +37,23 @@ export class UpdatePasswordDto {
 export class UserProfileDto {
   @IsUUID()
   id: string;
-  
+
   @IsEmail()
   email: string;
-  
+
   @IsString()
   firstName: string;
-  
+
   @IsString()
   lastName: string;
-  
+
   @IsOptional()
   @IsString()
   profilePicture?: string;
-  
+
   isEmailVerified: boolean;
-  
+
   financialGoals: any;
-  
+
   createdAt: Date;
 }

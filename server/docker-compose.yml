@@ -1,0 +1,45 @@
+services:
+  app:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    restart: always
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./api/.env
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./storage:/app/storage
+      - ./serverKey.json:/run/secrets/firebase_service_account_key:ro
+
+
+  db:
+    image: postgres:13-alpine
+    restart: always
+    ports:
+      - "43210:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: nisttes
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:6-alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+
+volumes:
+  db-data:
+  redis-data:
+
+
+

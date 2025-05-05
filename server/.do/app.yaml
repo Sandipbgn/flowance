@@ -1,0 +1,53 @@
+alerts:
+- rule: DEPLOYMENT_FAILED
+- rule: DOMAIN_FAILED
+name: flowance-backend
+region: fra
+services:
+- build_command: npm ci && npm run build
+  environment_slug: node-js
+  github:
+    branch: main
+    deploy_on_push: true
+    repo: your-github-username/flowance
+  http_port: 3000
+  instance_count: 1
+  instance_size_slug: basic-xxs
+  name: flowance-api
+  routes:
+  - path: /
+  source_dir: /server
+envs:
+- key: NODE_ENV
+  scope: RUN_TIME
+  value: production
+- key: PORT
+  scope: RUN_TIME
+  value: "3000"
+- key: DB_TYPE
+  scope: RUN_TIME
+  value: postgres
+- key: DB_HOST
+  scope: RUN_TIME
+  value: ${db.HOSTNAME}
+- key: DB_PORT
+  scope: RUN_TIME
+  value: ${db.PORT}
+- key: DB_USERNAME
+  scope: RUN_TIME
+  value: ${db.USERNAME}
+- key: DB_PASSWORD
+  scope: RUN_TIME
+  value: ${db.PASSWORD}
+- key: DB_NAME
+  scope: RUN_TIME
+  value: ${db.DATABASE}
+- key: JWT_SECRET
+  scope: RUN_TIME
+  type: SECRET
+  value: your-jwt-secret-will-be-set-in-digitalocean
+databases:
+- engine: PG
+  name: db
+  production: false
+  version: "14"

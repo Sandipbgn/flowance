@@ -1,4 +1,8 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  ConflictException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -29,7 +33,7 @@ export class AuthService {
       ...registerDto,
       financialGoals: {}, // Initialize empty financial goals
     });
-    
+
     await this.userRepository.save(user);
 
     // Generate JWT token
