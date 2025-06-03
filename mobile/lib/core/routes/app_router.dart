@@ -15,6 +15,7 @@ import '../../screens/profile/profile_screen.dart';
 import '../../screens/savings/savings_goals_screen.dart';
 import '../../screens/savings/create_saving_goal_screen.dart';
 import '../../screens/savings/saving_goal_details_screen.dart';
+import '../../screens/debug/api_test_screen.dart';
 
 class AppRouter {
   static final GoRouter router = GoRouter(
@@ -39,6 +40,12 @@ class AppRouter {
         path: '/home',
         name: 'home',
         builder: (context, state) => const HomeScreen(),
+      ),
+      // Debug routes
+      GoRoute(
+        path: '/debug/api-test',
+        name: 'apiTest',
+        builder: (context, state) => const ApiTestScreen(),
       ),
       GoRoute(
         path: '/budget',
@@ -142,6 +149,8 @@ class AppRouter {
       case AppRoutes.createSavingGoal:
         return MaterialPageRoute(
             builder: (_) => const CreateSavingGoalScreen());
+      case AppRoutes.apiTest:
+        return MaterialPageRoute(builder: (_) => const ApiTestScreen());
       default:
         return MaterialPageRoute(
           builder: (_) => const Scaffold(
@@ -172,4 +181,7 @@ class AppRoutes {
   static const String savings = '/savings';
   static const String createSavingGoal = '/savings/create';
   static const String savingGoalDetails = '/savings/:goalId';
+
+  // Debug routes
+  static const String apiTest = '/debug/api-test';
 }

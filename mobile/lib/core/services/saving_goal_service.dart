@@ -1,27 +1,30 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
 import '../../models/saving_goal_model.dart';
 
 class SavingGoalService {
-  final String baseUrl = ApiConstants.baseUrl;
-
   // Get all saving goals
   Future<List<SavingGoal>> getSavingGoals({required String token}) async {
-    final url = '$baseUrl/saving-goals';
-    final response = await http.get(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-    );
+    try {
+      developer.log('Fetching all saving goals');
+      final response = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.savingGoals}'),
+        headers: ApiConstants.authHeaders(token),
+      );
 
-    if (response.statusCode == 200) {
-      final List<dynamic> data = jsonDecode(response.body);
-      return data.map((json) => SavingGoal.fromJson(json)).toList();
-    } else {
-      throw Exception('Failed to load saving goals: ${response.body}');
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((json) => SavingGoal.fromJson(json)).toList();
+      } else {
+        developer.log(
+            'Error fetching saving goals: ${response.statusCode} - ${response.body}');
+        return [];
+      }
+    } catch (e) {
+      developer.log('Error fetching saving goals', error: e.toString());
+      return [];
     }
   }
 
@@ -30,22 +33,24 @@ class SavingGoalService {
     required String token,
     required String goalId,
   }) async {
-    final url = '$baseUrl/saving-goals/$goalId';
-    final response = await http.get(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-    );
+    try {
+      developer.log('Fetching saving goal by ID: $goalId');
+      final response = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.savingGoals}/$goalId'),
+        headers: ApiConstants.authHeaders(token),
+      );
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return SavingGoal.fromJson(data);
-    } else if (response.statusCode == 404) {
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return SavingGoal.fromJson(data);
+      } else {
+        developer.log(
+            'Error fetching saving goal by ID: ${response.statusCode} - ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      developer.log('Error fetching saving goal by ID', error: e.toString());
       return null;
-    } else {
-      throw Exception('Failed to load saving goal: ${response.body}');
     }
   }
 
@@ -59,28 +64,32 @@ class SavingGoalService {
     String? iconName,
     String? description,
   }) async {
-    final url = '$baseUrl/saving-goals';
-    final response = await http.post(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({
-        'name': name,
-        'targetAmount': targetAmount,
-        'targetDate': targetDate.toIso8601String(),
-        'currentAmount': initialAmount,
-        if (description != null) 'description': description,
-        if (iconName != null) 'iconName': iconName,
-      }),
-    );
+    try {
+      developer.log('Creating saving goal: $name - $targetAmount');
+      final response = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.savingGoals}'),
+        headers: ApiConstants.authHeaders(token),
+        body: jsonEncode({
+          'name': name,
+          'targetAmount': targetAmount,
+          'targetDate': targetDate.toIso8601String(),
+          'currentAmount': initialAmount,
+          if (description != null) 'description': description,
+          if (iconName != null) 'iconName': iconName,
+        }),
+      );
 
-    if (response.statusCode == 201) {
-      final data = jsonDecode(response.body);
-      return SavingGoal.fromJson(data);
-    } else {
-      throw Exception('Failed to create saving goal: ${response.body}');
+      if (response.statusCode == 201) {
+        final data = jsonDecode(response.body);
+        return SavingGoal.fromJson(data);
+      } else {
+        developer.log(
+            'Error creating saving goal: ${response.statusCode} - ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      developer.log('Error creating saving goal', error: e.toString());
+      return null;
     }
   }
 
@@ -94,31 +103,34 @@ class SavingGoalService {
     String? description,
     String? iconName,
   }) async {
-    final url = '$baseUrl/saving-goals/$goalId';
-    final Map<String, dynamic> updates = {};
+    try {
+      final Map<String, dynamic> updates = {};
+      if (name != null) updates['name'] = name;
+      if (targetAmount != null) updates['targetAmount'] = targetAmount;
+      if (targetDate != null) {
+        updates['targetDate'] = targetDate.toIso8601String();
+      }
+      if (description != null) updates['description'] = description;
+      if (iconName != null) updates['iconName'] = iconName;
 
-    if (name != null) updates['name'] = name;
-    if (targetAmount != null) updates['targetAmount'] = targetAmount;
-    if (targetDate != null) {
-      updates['targetDate'] = targetDate.toIso8601String();
-    }
-    if (description != null) updates['description'] = description;
-    if (iconName != null) updates['iconName'] = iconName;
+      developer.log('Updating saving goal: $goalId with data: $updates');
+      final response = await http.patch(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.savingGoals}/$goalId'),
+        headers: ApiConstants.authHeaders(token),
+        body: jsonEncode(updates),
+      );
 
-    final response = await http.patch(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode(updates),
-    );
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return SavingGoal.fromJson(data);
-    } else {
-      throw Exception('Failed to update saving goal: ${response.body}');
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return SavingGoal.fromJson(data);
+      } else {
+        developer.log(
+            'Error updating saving goal: ${response.statusCode} - ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      developer.log('Error updating saving goal', error: e.toString());
+      return null;
     }
   }
 
@@ -127,16 +139,24 @@ class SavingGoalService {
     required String token,
     required String goalId,
   }) async {
-    final url = '$baseUrl/saving-goals/$goalId';
-    final response = await http.delete(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-    );
+    try {
+      developer.log('Deleting saving goal: $goalId');
+      final response = await http.delete(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.savingGoals}/$goalId'),
+        headers: ApiConstants.authHeaders(token),
+      );
 
-    return response.statusCode == 200 || response.statusCode == 204;
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        return true;
+      } else {
+        developer.log(
+            'Error deleting saving goal: ${response.statusCode} - ${response.body}');
+        return false;
+      }
+    } catch (e) {
+      developer.log('Error deleting saving goal', error: e.toString());
+      return false;
+    }
   }
 
   // Contribute funds to a saving goal
@@ -145,25 +165,31 @@ class SavingGoalService {
     required String goalId,
     required double amount,
   }) async {
-    if (amount <= 0) {
-      throw Exception('Contribution amount must be greater than zero');
-    }
+    try {
+      if (amount <= 0) {
+        developer.log('Error: Contribution amount must be greater than zero');
+        return null;
+      }
 
-    final url = '$baseUrl/saving-goals/$goalId/contribute';
-    final response = await http.post(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({'amount': amount}),
-    );
+      developer.log('Contributing $amount to saving goal: $goalId');
+      final response = await http.post(
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.savingGoals}/$goalId/contribute'),
+        headers: ApiConstants.authHeaders(token),
+        body: jsonEncode({'amount': amount}),
+      );
 
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return SavingGoal.fromJson(data);
-    } else {
-      throw Exception('Failed to add funds to saving goal: ${response.body}');
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return SavingGoal.fromJson(data);
+      } else {
+        developer.log(
+            'Error contributing to saving goal: ${response.statusCode} - ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      developer.log('Error contributing to saving goal', error: e.toString());
+      return null;
     }
   }
 
@@ -173,27 +199,31 @@ class SavingGoalService {
     required String goalId,
     required double amount,
   }) async {
-    if (amount <= 0) {
-      throw Exception('Withdrawal amount must be greater than zero');
-    }
+    try {
+      if (amount <= 0) {
+        developer.log('Error: Withdrawal amount must be greater than zero');
+        return null;
+      }
 
-    final url = '$baseUrl/saving-goals/$goalId/withdraw';
-    final response = await http.post(
-      Uri.parse(url),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      },
-      body: jsonEncode({'amount': amount}),
-    );
-
-    if (response.statusCode == 200) {
-      final data = jsonDecode(response.body);
-      return SavingGoal.fromJson(data);
-    } else {
-      throw Exception(
-        'Failed to withdraw funds from saving goal: ${response.body}',
+      developer.log('Withdrawing $amount from saving goal: $goalId');
+      final response = await http.post(
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.savingGoals}/$goalId/withdraw'),
+        headers: ApiConstants.authHeaders(token),
+        body: jsonEncode({'amount': amount}),
       );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return SavingGoal.fromJson(data);
+      } else {
+        developer.log(
+            'Error withdrawing from saving goal: ${response.statusCode} - ${response.body}');
+        return null;
+      }
+    } catch (e) {
+      developer.log('Error withdrawing from saving goal', error: e.toString());
+      return null;
     }
   }
 }

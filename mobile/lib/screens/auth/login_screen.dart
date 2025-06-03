@@ -27,7 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     final authService = Provider.of<AuthService>(context, listen: false);
-    final success = await authService.login(
+    final result = await authService.login(
       email: _emailController.text.trim(),
       password: _passwordController.text,
     );
@@ -37,11 +37,12 @@ class _LoginScreenState extends State<LoginScreen> {
         _isLoading = false;
       });
 
-      if (success) {
+      if (result['success'] == true) {
         Navigator.of(context).pushReplacementNamed(AppRoutes.home);
       } else {
         setState(() {
-          _errorMessage = 'Invalid email or password. Please try again.';
+          _errorMessage = result['errorMessage'] ??
+              'Invalid email or password. Please try again.';
         });
       }
     }

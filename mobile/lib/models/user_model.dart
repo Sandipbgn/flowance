@@ -32,10 +32,12 @@ class User {
       firstName: json['firstName'],
       lastName: json['lastName'],
       profilePicture: json['profilePicture'],
-      profilePictureUrl: json['profilePictureUrl'], // Add to fromJson
-      isEmailVerified: json['isEmailVerified'],
+      profilePictureUrl: json['profilePictureUrl'],
+      isEmailVerified: json['isEmailVerified'] ?? false,
       financialGoals: json['financialGoals'],
-      createdAt: DateTime.parse(json['createdAt']),
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : DateTime.now(), // Default to current time if missing
     );
   }
 

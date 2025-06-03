@@ -1,48 +1,46 @@
 class ApiConstants {
-  // Base URL
-  static const String baseUrl = 'https://api.flowance.com/v1';
+  // Base URL for development
+  // Using localhost with ADB port forwarding for external Android devices
+  static const String baseUrl =
+      'http://localhost:3000/api'; // Using localhost with ADB port forwarding
+
+  // Alternative configurations:
+  // - Android emulator: 'http://10.0.2.2:3000/api'
+  // - iOS simulator: 'http://localhost:3000/api'
+  // - External device with direct IP (not working): 'http://192.168.18.45:3000/api'
+  // - Dev tunnel (not working): 'https://zxt6npgz-3000.inc1.devtunnels.ms/api'
 
   // Authentication endpoints
-  static const String login = '/auth/login';
   static const String register = '/auth/register';
-  static const String forgotPassword = '/auth/forgot-password';
-  static const String resetPassword = '/auth/reset-password';
+  static const String login = '/auth/login';
   static const String refreshToken = '/auth/refresh-token';
-  static const String logout = '/auth/logout';
 
   // User endpoints
-  static const String user = '/users/profile';
-  static const String updateUser = '/users/profile';
-  static const String updatePassword = '/users/password';
-
-  // Budget endpoints
-  static const String budgets = '/budgets';
-  static const String budgetById = '/budgets/'; // Append budget ID
-  static const String budgetCategories = '/budgets/categories';
-  static const String budgetsEndpoint = '/budgets'; // Added for compatibility
+  static const String user = '/users/me';
+  static const String updateUser = '/users/me';
+  static const String updatePassword = '/users/me/password';
 
   // Expense endpoints
   static const String expenses = '/expenses';
-  static const String expenseById = '/expenses/'; // Append expense ID
-  static const String expenseCategories = '/expenses/categories';
-  static const String expenseReports = '/expenses/reports';
-  static const String expensesEndpoint = '/expenses'; // Added for compatibility
 
-  // Insights endpoints
-  static const String insights = '/insights';
-  static const String spendingTrends = '/insights/spending-trends';
-  static const String savingGoals = '/insights/saving-goals';
-  static const String financialHealth = '/insights/financial-health';
-  static const String analyticsEndpoint =
-      '/analytics'; // Added for compatibility
+  // Budget endpoints
+  static const String budgets = '/budgets';
 
-  // Default headers
-  static const Map<String, String> headers = {
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-  };
+  // Saving goal endpoints
+  static const String savingGoals = '/saving-goals';
 
-  // Timeout durations (in seconds)
-  static const int connectTimeout = 15;
-  static const int receiveTimeout = 15;
+  // Analytics endpoints
+  static const String analyticsEndpoint = '/analytics';
+
+  // Default headers for requests
+  static Map<String, String> get headers => {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      };
+
+  // Headers with authentication token
+  static Map<String, String> authHeaders(String token) => {
+        ...headers,
+        'Authorization': 'Bearer $token',
+      };
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
 import '../../models/expense_model.dart';
@@ -14,12 +15,10 @@ class ExpenseService {
     String? tags,
   }) async {
     try {
+      developer.log('Creating expense: $amount - $description');
       final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expenses}'),
+        headers: ApiConstants.authHeaders(token),
         body: jsonEncode({
           'amount': amount,
           'description': description,
@@ -31,10 +30,13 @@ class ExpenseService {
 
       if (response.statusCode == 201) {
         return Expense.fromJson(jsonDecode(response.body));
+      } else {
+        developer.log(
+            'Error creating expense: ${response.statusCode} - ${response.body}');
+        return null;
       }
-      return null;
     } catch (e) {
-      print('Error creating expense: $e');
+      developer.log('Error creating expense', error: e.toString());
       return null;
     }
   }
@@ -56,10 +58,10 @@ class ExpenseService {
         queryParams['category'] = category.toString().split('.').last;
       }
       if (startDate != null) {
-        queryParams['startDate'] = startDate.toIso8601String();
+        queryParams['startDate'] = startDate.toIso8601String().split('T')[0];
       }
       if (endDate != null) {
-        queryParams['endDate'] = endDate.toIso8601String();
+        queryParams['endDate'] = endDate.toIso8601String().split('T')[0];
       }
       if (minAmount != null) {
         queryParams['minAmount'] = minAmount.toString();
@@ -71,23 +73,25 @@ class ExpenseService {
         queryParams['searchTerm'] = searchTerm;
       }
 
-      final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}')
+      developer.log('Fetching expenses with filters: $queryParams');
+      final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expenses}')
           .replace(queryParameters: queryParams);
 
       final response = await http.get(
         uri,
-        headers: {
-          'Authorization': 'Bearer $token',
-        },
+        headers: ApiConstants.authHeaders(token),
       );
 
       if (response.statusCode == 200) {
         final List<dynamic> jsonData = jsonDecode(response.body);
         return jsonData.map((json) => Expense.fromJson(json)).toList();
+      } else {
+        developer.log(
+            'Error fetching expenses: ${response.statusCode} - ${response.body}');
+        return [];
       }
-      return [];
     } catch (e) {
-      print('Error fetching expenses: $e');
+      developer.log('Error fetching expenses', error: e.toString());
       return [];
     }
   }
@@ -98,19 +102,21 @@ class ExpenseService {
     required String expenseId,
   }) async {
     try {
+      developer.log('Fetching expense by ID: $expenseId');
       final response = await http.get(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
-        headers: {
-          'Authorization': 'Bearer $token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expenses}/$expenseId'),
+        headers: ApiConstants.authHeaders(token),
       );
 
       if (response.statusCode == 200) {
         return Expense.fromJson(jsonDecode(response.body));
+      } else {
+        developer.log(
+            'Error fetching expense by ID: ${response.statusCode} - ${response.body}');
+        return null;
       }
-      return null;
     } catch (e) {
-      print('Error fetching expense: $e');
+      developer.log('Error fetching expense by ID', error: e.toString());
       return null;
     }
   }
@@ -130,25 +136,30 @@ class ExpenseService {
       final updateData = <String, dynamic>{};
       if (amount != null) updateData['amount'] = amount;
       if (description != null) updateData['description'] = description;
-      if (category != null) updateData['category'] = category.toString().split('.').last;
-      if (date != null) updateData['date'] = date.toIso8601String().split('T').first;
+      if (category != null) {
+        updateData['category'] = category.toString().split('.').last;
+      }
+      if (date != null) {
+        updateData['date'] = date.toIso8601String().split('T').first;
+      }
       if (tags != null) updateData['tags'] = tags;
 
+      developer.log('Updating expense: $expenseId with data: $updateData');
       final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expenses}/$expenseId'),
+        headers: ApiConstants.authHeaders(token),
         body: jsonEncode(updateData),
       );
 
       if (response.statusCode == 200) {
         return Expense.fromJson(jsonDecode(response.body));
+      } else {
+        developer.log(
+            'Error updating expense: ${response.statusCode} - ${response.body}');
+        return null;
       }
-      return null;
     } catch (e) {
-      print('Error updating expense: $e');
+      developer.log('Error updating expense', error: e.toString());
       return null;
     }
   }
@@ -159,16 +170,21 @@ class ExpenseService {
     required String expenseId,
   }) async {
     try {
+      developer.log('Deleting expense: $expenseId');
       final response = await http.delete(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
-        headers: {
-          'Authorization': 'Bearer $token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expenses}/$expenseId'),
+        headers: ApiConstants.authHeaders(token),
       );
 
-      return response.statusCode == 200;
+      if (response.statusCode == 200) {
+        return true;
+      } else {
+        developer.log(
+            'Error deleting expense: ${response.statusCode} - ${response.body}');
+        return false;
+      }
     } catch (e) {
-      print('Error deleting expense: $e');
+      developer.log('Error deleting expense', error: e.toString());
       return false;
     }
   }

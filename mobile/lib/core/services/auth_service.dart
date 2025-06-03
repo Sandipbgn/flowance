@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api_constants.dart';
@@ -34,7 +35,7 @@ class AuthService extends ChangeNotifier {
         _currentUser = User.fromJson(json.decode(userJson));
       }
     } catch (e) {
-      print('Error loading user from storage: $e');
+      developer.log('Error loading user from storage', error: e.toString());
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -53,7 +54,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool> register({
+  Future<Map<String, dynamic>> register({
     required String firstName,
     required String lastName,
     required String email,
@@ -63,10 +64,21 @@ class AuthService extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    final url = '${ApiConstants.baseUrl}${ApiConstants.register}';
+    developer.log('⬆️ Sending registration request to: $url');
+
     try {
+      developer.log('Registration payload: ${json.encode({
+            'firstName': firstName,
+            'lastName': lastName,
+            'email': email,
+            'password': '******', // Masking password in logs
+            'dataPrivacyConsent': dataPrivacyConsent,
+          })}');
+
       final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}/auth/register'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse(url),
+        headers: ApiConstants.headers,
         body: json.encode({
           'firstName': firstName,
           'lastName': lastName,
@@ -76,53 +88,134 @@ class AuthService extends ChangeNotifier {
         }),
       );
 
+      // Log the full API response details
+      developer.log('⬇️ REGISTRATION API RESPONSE:');
+      developer.log('Status code: ${response.statusCode}');
+      developer.log('Headers: ${response.headers}');
+      developer.log('Body: ${response.body}');
+
       if (response.statusCode == 201) {
         final data = json.decode(response.body);
         _token = data['token'];
         _currentUser = User.fromJson(data['user']);
         await _saveUserToStorage();
-        return true;
+        return {'success': true};
       } else {
-        return false;
+        // Try to parse the error message from the response
+        String errorMessage = 'Registration failed. Please try again.';
+        try {
+          final errorData = json.decode(response.body);
+          developer.log('Error data: $errorData');
+          if (errorData['message'] != null) {
+            // Handle array or string message formats
+            if (errorData['message'] is List) {
+              errorMessage = errorData['message'][0] ?? errorMessage;
+            } else {
+              errorMessage = errorData['message'] ?? errorMessage;
+            }
+          }
+        } catch (e) {
+          developer.log('Error parsing registration error',
+              error: e.toString());
+        }
+
+        return {'success': false, 'errorMessage': errorMessage};
       }
     } catch (e) {
-      print('Registration error: $e');
-      return false;
+      developer.log('❌ NETWORK ERROR: $e', error: e.toString());
+      developer.log('❌ TRACE: ${StackTrace.current}');
+
+      String errorMessage = 'Network error: ${e.toString()}';
+      // Provide more specific error messages for common network issues
+      if (e.toString().contains('SocketException') ||
+          e.toString().contains('No route to host')) {
+        errorMessage =
+            'Cannot connect to server. Please check your network connection and server address.';
+      } else if (e.toString().contains('timed out')) {
+        errorMessage =
+            'Connection timed out. Server may be down or unreachable.';
+      }
+
+      return {'success': false, 'errorMessage': errorMessage};
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  Future<bool> login({
+  Future<Map<String, dynamic>> login({
     required String email,
     required String password,
   }) async {
     _isLoading = true;
     notifyListeners();
 
+    final url = '${ApiConstants.baseUrl}${ApiConstants.login}';
+    developer.log('⬆️ Sending login request to: $url');
+
     try {
+      developer.log('Login payload: ${json.encode({
+            'email': email,
+            'password': '******', // Masking password in logs
+          })}');
+
       final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}/auth/login'),
-        headers: {'Content-Type': 'application/json'},
+        Uri.parse(url),
+        headers: ApiConstants.headers,
         body: json.encode({
           'email': email,
           'password': password,
         }),
       );
 
+      // Log detailed API response
+      developer.log('⬇️ LOGIN API RESPONSE:');
+      developer.log('Status code: ${response.statusCode}');
+      developer.log('Headers: ${response.headers}');
+      developer.log('Body: ${response.body}');
+
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         _token = data['token'];
         _currentUser = User.fromJson(data['user']);
         await _saveUserToStorage();
-        return true;
+        return {'success': true};
       } else {
-        return false;
+        // Try to parse the error message from the response
+        String errorMessage = 'Login failed. Please check your credentials.';
+        try {
+          final errorData = json.decode(response.body);
+          developer.log('Error data: $errorData');
+          if (errorData['message'] != null) {
+            // Handle array or string message formats
+            if (errorData['message'] is List) {
+              errorMessage = errorData['message'][0] ?? errorMessage;
+            } else {
+              errorMessage = errorData['message'] ?? errorMessage;
+            }
+          }
+        } catch (e) {
+          developer.log('Error parsing login error', error: e.toString());
+        }
+
+        return {'success': false, 'errorMessage': errorMessage};
       }
     } catch (e) {
-      print('Login error: $e');
-      return false;
+      developer.log('❌ NETWORK ERROR: $e', error: e.toString());
+      developer.log('❌ TRACE: ${StackTrace.current}');
+
+      String errorMessage = 'Network error: ${e.toString()}';
+      // Provide more specific error messages for common network issues
+      if (e.toString().contains('SocketException') ||
+          e.toString().contains('No route to host')) {
+        errorMessage =
+            'Cannot connect to server. Please check your network connection and server address.';
+      } else if (e.toString().contains('timed out')) {
+        errorMessage =
+            'Connection timed out. Server may be down or unreachable.';
+      }
+
+      return {'success': false, 'errorMessage': errorMessage};
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -138,7 +231,7 @@ class AuthService extends ChangeNotifier {
       _currentUser = null;
       await _saveUserToStorage();
     } catch (e) {
-      print('Logout error: $e');
+      developer.log('Logout error', error: e.toString());
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -158,11 +251,8 @@ class AuthService extends ChangeNotifier {
 
     try {
       final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}/users/profile'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.updateUser}'),
+        headers: ApiConstants.authHeaders(_token!),
         body: json.encode({
           if (firstName != null) 'firstName': firstName,
           if (lastName != null) 'lastName': lastName,
@@ -177,10 +267,11 @@ class AuthService extends ChangeNotifier {
         await _saveUserToStorage();
         return true;
       } else {
+        developer.log('Update profile failed: ${response.body}');
         return false;
       }
     } catch (e) {
-      print('Update profile error: $e');
+      developer.log('Update profile error', error: e.toString());
       return false;
     } finally {
       _isLoading = false;
@@ -199,11 +290,8 @@ class AuthService extends ChangeNotifier {
 
     try {
       final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}/users/password'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.updatePassword}'),
+        headers: ApiConstants.authHeaders(_token!),
         body: json.encode({
           'currentPassword': currentPassword,
           'newPassword': newPassword,
@@ -212,7 +300,7 @@ class AuthService extends ChangeNotifier {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('Update password error: $e');
+      developer.log('Update password error', error: e.toString());
       return false;
     } finally {
       _isLoading = false;
@@ -229,10 +317,7 @@ class AuthService extends ChangeNotifier {
     try {
       final response = await http.put(
         Uri.parse('${ApiConstants.baseUrl}/users/financial-goals'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
+        headers: ApiConstants.authHeaders(_token!),
         body: json.encode(financialGoals),
       );
 
@@ -242,10 +327,11 @@ class AuthService extends ChangeNotifier {
         await _saveUserToStorage();
         return true;
       } else {
+        developer.log('Update financial goals failed: ${response.body}');
         return false;
       }
     } catch (e) {
-      print('Update financial goals error: $e');
+      developer.log('Update financial goals error', error: e.toString());
       return false;
     } finally {
       _isLoading = false;
@@ -268,7 +354,7 @@ class AuthService extends ChangeNotifier {
       }
       return false;
     } catch (e) {
-      print('Error checking auth status: $e');
+      developer.log('Error checking auth status', error: e.toString());
       return false;
     }
   }
@@ -282,9 +368,7 @@ class AuthService extends ChangeNotifier {
     try {
       final response = await http.get(
         Uri.parse('${ApiConstants.baseUrl}${ApiConstants.user}'),
-        headers: {
-          'Authorization': 'Bearer $_token',
-        },
+        headers: ApiConstants.authHeaders(_token!),
       );
 
       if (response.statusCode == 200) {
@@ -293,14 +377,54 @@ class AuthService extends ChangeNotifier {
         await _saveUserToStorage();
         return _currentUser;
       } else {
+        developer.log('Get user profile failed: ${response.body}');
         return null;
       }
     } catch (e) {
-      print('Get user profile error: $e');
+      developer.log('Get user profile error', error: e.toString());
       return null;
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> testBackendConnection() async {
+    try {
+      final response = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}/health'),
+        headers: ApiConstants.headers,
+      );
+
+      developer.log(
+          'Backend connection test: ${response.statusCode} ${response.body}');
+
+      final bool isSuccess =
+          response.statusCode >= 200 && response.statusCode < 300;
+      String message = '';
+
+      if (isSuccess) {
+        try {
+          final data = json.decode(response.body);
+          message =
+              'Connected successfully. Server version: ${data['version'] ?? 'Unknown'}';
+        } catch (e) {
+          message = 'Connected successfully.';
+        }
+      } else {
+        message = 'Failed to connect. Status: ${response.statusCode}';
+      }
+
+      return {
+        'success': isSuccess,
+        'message': message,
+      };
+    } catch (e) {
+      developer.log('Backend connection test failed', error: e.toString());
+      return {
+        'success': false,
+        'message': 'Connection error: ${e.toString()}',
+      };
     }
   }
 }

@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:fl_chart/src/extensions/color_extension.dart';
+
+/// Some utils for the package
+class Utils {
+  /// Calculates the size of a rotated text based on its width and height.
+  static Size calculateRotationOffset(Size size, double degrees) {
+    final double radians = degrees * (3.1415927 / 180.0);
+    final double width = size.width;
+    final double height = size.height;
+
+    // Calculate the rotated dimensions
+    final double rotatedWidth =
+        width * radians.cos().abs() + height * radians.sin().abs();
+    final double rotatedHeight =
+        height * radians.cos().abs() + width * radians.sin().abs();
+
+    return Size(rotatedWidth, rotatedHeight);
+  }
+
+  /// Returns an approximation of how much of the text will overflow.
+  static Size calculateTextSize(
+    String text,
+    TextStyle style, {
+    int maxLines = 1,
+    double minWidth = 0,
+    double maxWidth = double.infinity,
+  }) {
+    final TextPainter textPainter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: maxLines,
+      ellipsis: '...',
+    )..layout(minWidth: minWidth, maxWidth: maxWidth);
+    return textPainter.size;
+  }
+
+  static String formatNumber(double number, int decimalPlaces) {
+    String formattedNumber = number.toStringAsFixed(decimalPlaces);
+    if (decimalPlaces == 0) {
+      return formattedNumber;
+    }
+    if (formattedNumber.endsWith('0' * decimalPlaces)) {
+      return formattedNumber.substring(0, formattedNumber.length - (decimalPlaces + 1));
+    } else {
+      while (formattedNumber.endsWith('0')) {
+        formattedNumber = formattedNumber.substring(0, formattedNumber.length - 1);
+      }
+      if (formattedNumber.endsWith('.')) {
+        formattedNumber = formattedNumber.substring(0, formattedNumber.length - 1);
+      }
+      return formattedNumber;
+    }
+  }
+
+  /// Default format function
+  static String defaultFormatValue(double value, int? decimalPlaces) {
+    if (value % 1 == 0) {
+      return value.toInt().toString();
+    }
+    return value.toStringAsFixed(decimalPlaces ?? 1);
+  }
+
+  /// Responsible to make the chart paint draw from right to left.
+  static double getEfficientInterval(
+    double axisViewSize,
+    double minValue,
+    double maxValue,
+  ) {
+    final int count = axisViewSize ~/ 50.0;
+    final double interval = (maxValue - minValue) / count;
+    return normalizeInterval(interval);
+  }
+
+  // Round to human-friendly interval
+  static double normalizeInterval(double interval) {
+    if (interval == 0) {
+      return 0.00001; // prevent division by zero, prefer a small reliable value
+    }
+    final double magnitude = (interval.abs()).log10().floor();
+    final double powerOfTen = 10.0.pow(magnitude);
+    final double normalized = interval.abs() / powerOfTen;
+    final double normalizedIntervals = [
+      1,
+      2,
+      5,
+      10,
+    ].map((i) => (normalized - i).abs()).toList()
+      ..sort();
+    final double normalized2 =
+        [1, 2, 5, 10][normalizedIntervals.indexOf(normalizedIntervals[0])];
+    return powerOfTen * normalized2 * (interval < 0.0 ? -1.0 : 1.0);
+  }
+
+  /// Generates TextStyle from context
+  static TextStyle getThemeAwareTextStyle(BuildContext context, TextStyle? textStyle) {
+    final theme = Theme.of(context);
+    TextStyle effectiveTextStyle = textStyle ?? const TextStyle();
+    if (effectiveTextStyle.fontSize == null) {
+      effectiveTextStyle = effectiveTextStyle.copyWith(
+        fontSize: 12,
+      );
+    }
+    
+    if (effectiveTextStyle.color == null) {
+      effectiveTextStyle = effectiveTextStyle.copyWith(
+        color: theme.colorScheme.onSurface,
+      );
+    }
+    
+    // PATCHED: Removed the MediaQuery.boldTextOverride check that was causing
+    // compatibility issues with newer Flutter versions
+    
+    return effectiveTextStyle;
+  }
+
+  /// Finds the best initial interval value
+  ///
+  /// If there is a zero point in the axis, we a value that passes through it.
+  /// For example if we have -3 to +3, with interval 2. if we start from -3, we get something like this: -3, -1, +1, +3
+  /// But it's more desirable to have: -4, -2, 0, +2, +4
+  static double getBestInitialIntervalValue(
+    double min,
+    double max,
+    double interval, {
+    bool baseline = false,
+  }) {
+    if (interval == 0) {
+      return min;
+    }
+
+    final orderOfMagnitude = interval.log10().floor();
+    final base = 10.0.pow(orderOfMagnitude);
+
+    // If we're using a baseline, always prefer to start at the baseline
+    if (baseline && min <= 0 && max >= 0) {
+      double result = 0;
+      // To find the correct start point, we can build from 0 backwards
+      // First see how many intervals we can fit.
+      final count = (0 - min) ~/ interval;
+      // Then determine the starting point.
+      result = 0 - (count * interval);
+      return result;
+    }
+
+    // We need to find the first point on the axis.
+    // For example if your min is 3.4 and interval is 2,
+    // We should start from 3 (not 4).
+    final firstPoint = min - (min % interval);
+    if (firstPoint.isNaN) {
+      return min;
+    }
+    if (firstPoint <= min) {
+      return firstPoint;
+    } else {
+      // if we for example have -3 to +3 with interval of 9
+      // firstPoint would be calculated as 0, and 0 > -3, so we offset back by interval.
+      return firstPoint - interval;
+    }
+  }
+
+  /// Returns floor of base 10 logarithm of the input number.
+  static extension NumExtension on double {
+    double log10() => this <= 0.0 ? 0.0 : this.log() / 10.0.log();
+
+    double pow(double exponent) => this.exp() * exponent.log();
+  }
+}

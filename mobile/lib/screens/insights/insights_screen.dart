@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
-import 'package:fl_chart/fl_chart.dart';
+// import 'package:fl_chart/fl_chart.dart'; // Temporarily commented out
 import '../../core/constants/app_theme.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/expense_service.dart';
@@ -59,7 +59,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
       }
 
       // Get recent expenses
-      final now = DateTime.now();
       final firstDayOfMonth = DateTime(_selectedYear, _selectedMonth, 1);
       final lastDayOfMonth = DateTime(_selectedYear, _selectedMonth + 1, 0);
 
@@ -173,7 +172,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
           : _errorMessage != null
               ? Center(
                   child: Text(_errorMessage!,
-                      style: const TextStyle(color: Colors.red)))
+                      style: const TextStyle(color: Colors.red)),
+                )
               : RefreshIndicator(
                   onRefresh: _loadInsights,
                   child: SingleChildScrollView(
@@ -216,9 +216,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
                         const SizedBox(height: 16),
 
-                        // Category spending chart
+                        // Category spending chart (temporary text version)
                         if (_spendingPatterns != null)
-                          _buildCategorySpendingCard(),
+                          _buildCategorySpendingTextVersion(),
 
                         const SizedBox(height: 16),
 
@@ -314,7 +314,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
     );
   }
 
-  Widget _buildCategorySpendingCard() {
+  // Temporary replacement for the chart that doesn't use fl_chart
+  Widget _buildCategorySpendingTextVersion() {
     final categorySpending =
         _spendingPatterns!['categorySpending'] as Map<String, dynamic>? ?? {};
 
@@ -350,41 +351,41 @@ class _InsightsScreenState extends State<InsightsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            SizedBox(
-              height: 200,
-              child: PieChart(
-                PieChartData(
-                  sections: sortedCategories.map((entry) {
-                    final percentage =
-                        total > 0 ? (entry.value / total) * 100 : 0.0;
-                    return PieChartSectionData(
-                      color: _getCategoryColor(entry.key),
-                      value: entry.value,
-                      title: percentage >= 5
-                          ? '${percentage.toStringAsFixed(1)}%'
-                          : '',
-                      radius: 80,
-                      titleStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    );
-                  }).toList(),
-                  sectionsSpace: 2,
-                  centerSpaceRadius: 40,
-                ),
+
+            // Placeholder for the chart
+            Container(
+              height: 100,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade200,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.pie_chart, size: 32, color: Colors.grey.shade600),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Charts temporarily disabled',
+                    style: TextStyle(color: Colors.grey.shade600),
+                  ),
+                ],
               ),
             ),
+
             const SizedBox(height: 16),
-            Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              children: sortedCategories.map((entry) {
-                final percentage =
-                    total > 0 ? (entry.value / total) * 100 : 0.0;
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
+            const Text(
+              'Spending by Category',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+
+            // Display spending breakdown as a list instead
+            ...sortedCategories.map((entry) {
+              final percentage = total > 0 ? (entry.value / total) * 100 : 0.0;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
                   children: [
                     Container(
                       width: 12,
@@ -394,15 +395,26 @@ class _InsightsScreenState extends State<InsightsScreen> {
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(entry.key),
+                    ),
                     Text(
-                      '${entry.key}: ${percentage.toStringAsFixed(1)}%',
-                      style: const TextStyle(fontSize: 12),
+                      currencyFormatter.format(entry.value),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 45,
+                      child: Text(
+                        '${percentage.toStringAsFixed(1)}%',
+                        textAlign: TextAlign.right,
+                      ),
                     ),
                   ],
-                );
-              }).toList(),
-            ),
+                ),
+              );
+            }),
           ],
         ),
       ),
@@ -417,11 +429,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            const Row(
               children: [
                 Icon(Icons.lightbulb, color: AppTheme.accentColor),
-                const SizedBox(width: 8),
-                const Text(
+                SizedBox(width: 8),
+                Text(
                   'Recommendations',
                   style: TextStyle(
                     fontSize: 16,
