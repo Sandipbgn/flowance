@@ -200,7 +200,7 @@ export class ExpensesService {
     });
 
     // Calculate spending by category
-    const spendingByCategory = {};
+    const spendingByCategory: Record<string, number> = {};
     expenses.forEach(expense => {
       const { category, amount } = expense;
       if (!spendingByCategory[category]) {
