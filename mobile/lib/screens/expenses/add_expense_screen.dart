@@ -22,7 +22,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   DateTime _selectedDate = DateTime.now();
   ExpenseCategory _selectedCategory = ExpenseCategory.other;
-  Expense? _existingExpense;
   bool _isLoading = false;
   bool _isEditing = false;
   String? _errorMessage;
@@ -55,7 +54,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
         if (expense != null) {
           setState(() {
-            _existingExpense = expense;
+            // Load existing expense data
             _amountController.text = expense.amount.toString();
             _descriptionController.text = expense.description;
             _tagsController.text = expense.tags ?? '';

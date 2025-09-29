@@ -111,9 +111,7 @@ class AppRouter {
 
   // Add onGenerateRoute method for MaterialApp router
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
-    // Extract route name and arguments
     final name = settings.name;
-    final arguments = settings.arguments;
 
     // Define routes
     switch (name) {

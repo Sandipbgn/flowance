@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api_constants.dart';
 import '../../models/user_model.dart';
 
 class AuthService extends ChangeNotifier {
+  static final _logger = Logger('AuthService');
+
   User? _currentUser;
   String? _token;
   bool _isLoading = false;
@@ -34,7 +37,7 @@ class AuthService extends ChangeNotifier {
         _currentUser = User.fromJson(json.decode(userJson));
       }
     } catch (e) {
-      print('Error loading user from storage: $e');
+      _logger.severe('Error loading user from storage', e);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -76,8 +79,8 @@ class AuthService extends ChangeNotifier {
         }),
       );
 
-      print('Registration response status: ${response.statusCode}');
-      print('Registration response body: ${response.body}');
+      _logger.info('Registration response status: ${response.statusCode}');
+      _logger.fine('Registration response body: ${response.body}');
 
       if (response.statusCode == 201) {
         try {
@@ -87,7 +90,7 @@ class AuthService extends ChangeNotifier {
           await _saveUserToStorage();
           return {'success': true};
         } catch (e) {
-          print('Error parsing successful registration response: $e');
+          _logger.severe('Error parsing successful registration response', e);
           return {
             'success': false,
             'error': 'Registration successful but failed to parse response',
@@ -97,14 +100,15 @@ class AuthService extends ChangeNotifier {
       } else {
         try {
           final errorData = json.decode(response.body);
-          print('Registration failed with error: $errorData');
+          _logger.warning('Registration failed with error: $errorData');
           return {
             'success': false,
             'error': errorData['message'] ?? 'Registration failed',
             'statusCode': response.statusCode,
           };
         } catch (e) {
-          print('Registration failed - could not parse error response: $e');
+          _logger.warning(
+              'Registration failed - could not parse error response', e);
           return {
             'success': false,
             'error': 'Registration failed',
@@ -113,7 +117,7 @@ class AuthService extends ChangeNotifier {
         }
       }
     } catch (e) {
-      print('Registration network error: $e');
+      _logger.severe('Registration network error', e);
       return {
         'success': false,
         'error': 'Network error: $e',
@@ -142,8 +146,8 @@ class AuthService extends ChangeNotifier {
         }),
       );
 
-      print('Login response status: ${response.statusCode}');
-      print('Login response body: ${response.body}');
+      _logger.info('Login response status: ${response.statusCode}');
+      _logger.fine('Login response body: ${response.body}');
 
       if (response.statusCode == 201) {
         try {
@@ -152,18 +156,16 @@ class AuthService extends ChangeNotifier {
           _currentUser = User.fromJson(data['user']);
 
           // TODO: Remove this bypass once email verification is properly implemented
-          // Temporarily bypass email verification check to allow login
           if (_currentUser != null && !_currentUser!.isEmailVerified) {
-            print(
-                'WARNING: Bypassing email verification check for user: ${_currentUser!.email}');
-            // Force the user to be considered verified for now
+            _logger.warning(
+                'Bypassing email verification check for user: ${_currentUser!.email}');
             _currentUser = _currentUser!.copyWith(isEmailVerified: true);
           }
 
           await _saveUserToStorage();
           return {'success': true};
         } catch (e) {
-          print('Error parsing successful login response: $e');
+          _logger.severe('Error parsing successful login response', e);
           return {
             'success': false,
             'error': 'Login successful but failed to parse response',
@@ -173,14 +175,14 @@ class AuthService extends ChangeNotifier {
       } else {
         try {
           final errorData = json.decode(response.body);
-          print('Login failed with error: $errorData');
+          _logger.warning('Login failed with error: $errorData');
           return {
             'success': false,
             'error': errorData['message'] ?? 'Login failed',
             'statusCode': response.statusCode,
           };
         } catch (e) {
-          print('Login failed - could not parse error response: $e');
+          _logger.warning('Login failed - could not parse error response', e);
           return {
             'success': false,
             'error': 'Login failed',
@@ -189,7 +191,7 @@ class AuthService extends ChangeNotifier {
         }
       }
     } catch (e) {
-      print('Login network error: $e');
+      _logger.severe('Login network error', e);
       return {
         'success': false,
         'error': 'Network error: $e',
@@ -210,7 +212,7 @@ class AuthService extends ChangeNotifier {
       _currentUser = null;
       await _saveUserToStorage();
     } catch (e) {
-      print('Logout error: $e');
+      _logger.severe('Logout error', e);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -252,7 +254,7 @@ class AuthService extends ChangeNotifier {
         return false;
       }
     } catch (e) {
-      print('Update profile error: $e');
+      _logger.severe('Update profile error', e);
       return false;
     } finally {
       _isLoading = false;
@@ -284,7 +286,7 @@ class AuthService extends ChangeNotifier {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('Update password error: $e');
+      _logger.severe('Update password error', e);
       return false;
     } finally {
       _isLoading = false;
@@ -317,7 +319,7 @@ class AuthService extends ChangeNotifier {
         return false;
       }
     } catch (e) {
-      print('Update financial goals error: $e');
+      _logger.severe('Update financial goals error', e);
       return false;
     } finally {
       _isLoading = false;
@@ -340,7 +342,7 @@ class AuthService extends ChangeNotifier {
       }
       return false;
     } catch (e) {
-      print('Error checking auth status: $e');
+      _logger.severe('Error checking auth status', e);
       return false;
     }
   }
@@ -368,7 +370,7 @@ class AuthService extends ChangeNotifier {
         return null;
       }
     } catch (e) {
-      print('Get user profile error: $e');
+      _logger.severe('Get user profile error', e);
       return null;
     } finally {
       _isLoading = false;

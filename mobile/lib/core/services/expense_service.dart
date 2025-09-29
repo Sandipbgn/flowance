@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
 import '../constants/api_constants.dart';
 import '../../models/expense_model.dart';
 
 class ExpenseService {
+  static final _logger = Logger('ExpenseService');
   // Create a new expense
   Future<Expense?> createExpense({
     required String token,
@@ -34,7 +36,7 @@ class ExpenseService {
       }
       return null;
     } catch (e) {
-      print('Error creating expense: $e');
+      _logger.severe('Error creating expense', e);
       return null;
     }
   }
@@ -71,8 +73,9 @@ class ExpenseService {
         queryParams['searchTerm'] = searchTerm;
       }
 
-      final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}')
-          .replace(queryParameters: queryParams);
+      final uri =
+          Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}')
+              .replace(queryParameters: queryParams);
 
       final response = await http.get(
         uri,
@@ -87,7 +90,7 @@ class ExpenseService {
       }
       return [];
     } catch (e) {
-      print('Error fetching expenses: $e');
+      _logger.severe('Error fetching expenses', e);
       return [];
     }
   }
@@ -99,7 +102,8 @@ class ExpenseService {
   }) async {
     try {
       final response = await http.get(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
         headers: {
           'Authorization': 'Bearer $token',
         },
@@ -110,7 +114,7 @@ class ExpenseService {
       }
       return null;
     } catch (e) {
-      print('Error fetching expense: $e');
+      _logger.severe('Error fetching expense', e);
       return null;
     }
   }
@@ -130,12 +134,15 @@ class ExpenseService {
       final updateData = <String, dynamic>{};
       if (amount != null) updateData['amount'] = amount;
       if (description != null) updateData['description'] = description;
-      if (category != null) updateData['category'] = category.toString().split('.').last;
-      if (date != null) updateData['date'] = date.toIso8601String().split('T').first;
+      if (category != null)
+        updateData['category'] = category.toString().split('.').last;
+      if (date != null)
+        updateData['date'] = date.toIso8601String().split('T').first;
       if (tags != null) updateData['tags'] = tags;
 
       final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -148,7 +155,7 @@ class ExpenseService {
       }
       return null;
     } catch (e) {
-      print('Error updating expense: $e');
+      _logger.severe('Error updating expense', e);
       return null;
     }
   }
@@ -160,7 +167,8 @@ class ExpenseService {
   }) async {
     try {
       final response = await http.delete(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.expensesEndpoint}/$expenseId'),
         headers: {
           'Authorization': 'Bearer $token',
         },
@@ -168,7 +176,7 @@ class ExpenseService {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('Error deleting expense: $e');
+      _logger.severe('Error deleting expense', e);
       return false;
     }
   }

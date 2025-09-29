@@ -23,7 +23,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
   bool _isLoading = false;
   String? _errorMessage;
 
-  List<Expense> _recentExpenses = [];
   Map<String, dynamic>? _monthlySummary;
   Map<String, dynamic>? _spendingPatterns;
   List<String>? _savingRecommendations;
@@ -59,7 +58,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       }
 
       // Get recent expenses
-      final now = DateTime.now();
+
       final firstDayOfMonth = DateTime(_selectedYear, _selectedMonth, 1);
       final lastDayOfMonth = DateTime(_selectedYear, _selectedMonth + 1, 0);
 
@@ -87,7 +86,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
       );
 
       setState(() {
-        _recentExpenses = expenses;
+        // Store recent expenses for analysis
         _monthlySummary = monthlySummary;
         _spendingPatterns = spendingPatterns;
         _savingRecommendations = savingRecommendations;

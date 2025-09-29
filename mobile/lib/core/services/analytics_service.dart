@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
 import '../constants/api_constants.dart';
 import '../../models/expense_model.dart';
 
 class AnalyticsService {
+  static final _logger = Logger('AnalyticsService');
   // Get monthly spending summary
   Future<Map<String, dynamic>?> getMonthlySpendingSummary({
     required String token,
@@ -15,7 +17,7 @@ class AnalyticsService {
         '${ApiConstants.baseUrl}${ApiConstants.analyticsEndpoint}/monthly-summary',
       ).replace(
         queryParameters: {
-          // 'year': year.toString(),
+          'year': year.toString(),
           'month': month.toString(),
         },
       );
@@ -30,7 +32,7 @@ class AnalyticsService {
       }
       return null;
     } catch (e) {
-      print('Error fetching monthly spending summary: $e');
+      _logger.severe('Error fetching monthly spending summary', e);
       return null;
     }
   }

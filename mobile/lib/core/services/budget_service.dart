@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
 import '../constants/api_constants.dart';
 import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
 
 class BudgetService {
+  static final _logger = Logger('BudgetService');
   // Create a new budget
   Future<Budget?> createBudget({
     required String token,
@@ -33,7 +35,7 @@ class BudgetService {
       }
       return null;
     } catch (e) {
-      print('Error creating budget: $e');
+      _logger.severe('Error creating budget', e);
       return null;
     }
   }
@@ -58,8 +60,9 @@ class BudgetService {
         queryParams['year'] = year.toString();
       }
 
-      final uri = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}')
-          .replace(queryParameters: queryParams);
+      final uri =
+          Uri.parse('${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}')
+              .replace(queryParameters: queryParams);
 
       final response = await http.get(
         uri,
@@ -74,7 +77,7 @@ class BudgetService {
       }
       return [];
     } catch (e) {
-      print('Error fetching budgets: $e');
+      _logger.severe('Error fetching budgets', e);
       return [];
     }
   }
@@ -86,7 +89,8 @@ class BudgetService {
   }) async {
     try {
       final response = await http.get(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
         headers: {
           'Authorization': 'Bearer $token',
         },
@@ -97,7 +101,7 @@ class BudgetService {
       }
       return null;
     } catch (e) {
-      print('Error fetching budget: $e');
+      _logger.severe('Error fetching budget', e);
       return null;
     }
   }
@@ -115,12 +119,14 @@ class BudgetService {
       // Build the update data
       final updateData = <String, dynamic>{};
       if (amount != null) updateData['amount'] = amount;
-      if (category != null) updateData['category'] = category.toString().split('.').last;
+      if (category != null)
+        updateData['category'] = category.toString().split('.').last;
       if (month != null) updateData['month'] = month;
       if (year != null) updateData['year'] = year;
 
       final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $token',
@@ -133,7 +139,7 @@ class BudgetService {
       }
       return null;
     } catch (e) {
-      print('Error updating budget: $e');
+      _logger.severe('Error updating budget', e);
       return null;
     }
   }
@@ -145,7 +151,8 @@ class BudgetService {
   }) async {
     try {
       final response = await http.delete(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
+        Uri.parse(
+            '${ApiConstants.baseUrl}${ApiConstants.budgetsEndpoint}/$budgetId'),
         headers: {
           'Authorization': 'Bearer $token',
         },
@@ -153,7 +160,7 @@ class BudgetService {
 
       return response.statusCode == 200;
     } catch (e) {
-      print('Error deleting budget: $e');
+      _logger.severe('Error deleting budget', e);
       return false;
     }
   }

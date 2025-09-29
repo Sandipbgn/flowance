@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
 import '../constants/api_constants.dart';
 import '../../models/saving_goal_model.dart';
 
 class SavingGoalService {
+  static final _logger = Logger('SavingGoalService');
   final String baseUrl = ApiConstants.baseUrl;
 
   // Get all saving goals
@@ -21,6 +23,7 @@ class SavingGoalService {
       final List<dynamic> data = jsonDecode(response.body);
       return data.map((json) => SavingGoal.fromJson(json)).toList();
     } else {
+      _logger.warning('Failed to load saving goals: ${response.statusCode}');
       throw Exception('Failed to load saving goals: ${response.body}');
     }
   }
@@ -45,6 +48,7 @@ class SavingGoalService {
     } else if (response.statusCode == 404) {
       return null;
     } else {
+      _logger.warning('Failed to load saving goal: ${response.statusCode}');
       throw Exception('Failed to load saving goal: ${response.body}');
     }
   }
@@ -80,6 +84,7 @@ class SavingGoalService {
       final data = jsonDecode(response.body);
       return SavingGoal.fromJson(data);
     } else {
+      _logger.warning('Failed to create saving goal: ${response.statusCode}');
       throw Exception('Failed to create saving goal: ${response.body}');
     }
   }
@@ -118,6 +123,7 @@ class SavingGoalService {
       final data = jsonDecode(response.body);
       return SavingGoal.fromJson(data);
     } else {
+      _logger.warning('Failed to update saving goal: ${response.statusCode}');
       throw Exception('Failed to update saving goal: ${response.body}');
     }
   }
@@ -146,6 +152,7 @@ class SavingGoalService {
     required double amount,
   }) async {
     if (amount <= 0) {
+      _logger.warning('Invalid contribution amount: $amount');
       throw Exception('Contribution amount must be greater than zero');
     }
 
@@ -163,6 +170,8 @@ class SavingGoalService {
       final data = jsonDecode(response.body);
       return SavingGoal.fromJson(data);
     } else {
+      _logger.warning(
+          'Failed to add funds to saving goal: ${response.statusCode}');
       throw Exception('Failed to add funds to saving goal: ${response.body}');
     }
   }
@@ -174,6 +183,7 @@ class SavingGoalService {
     required double amount,
   }) async {
     if (amount <= 0) {
+      _logger.warning('Invalid withdrawal amount: $amount');
       throw Exception('Withdrawal amount must be greater than zero');
     }
 
@@ -191,6 +201,8 @@ class SavingGoalService {
       final data = jsonDecode(response.body);
       return SavingGoal.fromJson(data);
     } else {
+      _logger.warning(
+          'Failed to withdraw funds from saving goal: ${response.statusCode}');
       throw Exception(
         'Failed to withdraw funds from saving goal: ${response.body}',
       );
