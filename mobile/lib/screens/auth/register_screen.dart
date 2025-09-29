@@ -38,7 +38,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     final authService = Provider.of<AuthService>(context, listen: false);
-    final success = await authService.register(
+    final result = await authService.register(
       firstName: _firstNameController.text.trim(),
       lastName: _lastNameController.text.trim(),
       email: _emailController.text.trim(),
@@ -51,11 +51,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _isLoading = false;
       });
 
-      if (success) {
+      if (result?['success'] == true) {
         Navigator.of(context).pushReplacementNamed(AppRoutes.home);
       } else {
         setState(() {
-          _errorMessage = 'Registration failed. Email might already be in use.';
+          _errorMessage =
+              result?['error'] ?? 'Registration failed. Please try again.';
         });
       }
     }

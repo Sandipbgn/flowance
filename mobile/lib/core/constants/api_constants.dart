@@ -1,6 +1,6 @@
 class ApiConstants {
   // Base URL
-  static const String baseUrl = 'https://api.flowance.com/v1';
+  static const String baseUrl = 'http://192.168.0.5:3000';
 
   // Authentication endpoints
   static const String login = '/auth/login';

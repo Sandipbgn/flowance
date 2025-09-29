@@ -7,7 +7,7 @@ class User {
   final String? profilePictureUrl; // Added missing property
   final bool isEmailVerified;
   final Map<String, dynamic>? financialGoals;
-  final DateTime createdAt;
+  final DateTime? createdAt;
 
   User({
     required this.id,
@@ -27,15 +27,17 @@ class User {
   // Factory constructor to create a User from json data
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      id: json['id'],
-      email: json['email'],
-      firstName: json['firstName'],
-      lastName: json['lastName'],
+      id: json['id'] ?? '',
+      email: json['email'] ?? '',
+      firstName: json['firstName'] ?? '',
+      lastName: json['lastName'] ?? '',
       profilePicture: json['profilePicture'],
-      profilePictureUrl: json['profilePictureUrl'], // Add to fromJson
-      isEmailVerified: json['isEmailVerified'],
+      profilePictureUrl: json['profilePictureUrl'],
+      isEmailVerified: json['isEmailVerified'] ?? false,
       financialGoals: json['financialGoals'],
-      createdAt: DateTime.parse(json['createdAt']),
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : DateTime.now(),
     );
   }
 
@@ -50,7 +52,7 @@ class User {
       'profilePictureUrl': profilePictureUrl, // Add to toJson
       'isEmailVerified': isEmailVerified,
       'financialGoals': financialGoals,
-      'createdAt': createdAt.toIso8601String(),
+      'createdAt': createdAt?.toIso8601String(),
     };
   }
 
