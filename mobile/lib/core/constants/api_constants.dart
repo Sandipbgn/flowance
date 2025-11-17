@@ -1,6 +1,14 @@
 class ApiConstants {
   // Base URL
-  static const String baseUrl = 'http://192.168.0.5:3000';
+  // Default to localhost for macOS/desktop; allow overriding via --dart-define
+  // Example: flutter run -d <device> --dart-define=API_BASE_URL=http://192.168.34.116:3000
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://192.168.34.116:3000',
+  );
+  // Base URL can be overridden at build/runtime via `--dart-define=API_BASE_URL=...`.
+  // Default points to localhost on port 3000 (useful for desktop) — when
+  // running on a device, pass the machine IP: e.g. `--dart-define=API_BASE_URL=http://192.168.34.116:3000`.
 
   // Authentication endpoints
   static const String login = '/auth/login';
