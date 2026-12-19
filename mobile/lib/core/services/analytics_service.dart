@@ -25,7 +25,7 @@ class AnalyticsService {
       final response = await http.get(
         uri,
         headers: {'Authorization': 'Bearer $token'},
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body);

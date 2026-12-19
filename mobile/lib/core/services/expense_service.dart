@@ -29,7 +29,7 @@ class ExpenseService {
           'date': date.toIso8601String().split('T').first,
           if (tags != null) 'tags': tags,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 201) {
         return Expense.fromJson(jsonDecode(response.body));
@@ -82,7 +82,7 @@ class ExpenseService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         final List<dynamic> jsonData = jsonDecode(response.body);
@@ -107,7 +107,7 @@ class ExpenseService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         return Expense.fromJson(jsonDecode(response.body));
@@ -148,7 +148,7 @@ class ExpenseService {
           'Authorization': 'Bearer $token',
         },
         body: jsonEncode(updateData),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         return Expense.fromJson(jsonDecode(response.body));
@@ -172,7 +172,7 @@ class ExpenseService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       return response.statusCode == 200;
     } catch (e) {

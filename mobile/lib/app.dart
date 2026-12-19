@@ -22,6 +22,9 @@ class FlowanceApp extends StatelessWidget {
       initialRoute:
           authService.isAuthenticated ? AppRoutes.home : AppRoutes.login,
       onGenerateRoute: AppRouter.onGenerateRoute,
+      // Only the initial route; the default also builds a bogus '/' route under it.
+      onGenerateInitialRoutes: (name) =>
+          [AppRouter.onGenerateRoute(RouteSettings(name: name))],
     );
   }
 }

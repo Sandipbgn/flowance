@@ -17,7 +17,7 @@ class SavingGoalService {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 200) {
       final List<dynamic> data = jsonDecode(response.body);
@@ -40,7 +40,7 @@ class SavingGoalService {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
@@ -78,7 +78,7 @@ class SavingGoalService {
         if (description != null) 'description': description,
         if (iconName != null) 'iconName': iconName,
       }),
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 201) {
       final data = jsonDecode(response.body);
@@ -117,7 +117,7 @@ class SavingGoalService {
         'Authorization': 'Bearer $token',
       },
       body: jsonEncode(updates),
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
@@ -140,7 +140,7 @@ class SavingGoalService {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
       },
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     return response.statusCode == 200 || response.statusCode == 204;
   }
@@ -164,7 +164,7 @@ class SavingGoalService {
         'Authorization': 'Bearer $token',
       },
       body: jsonEncode({'amount': amount}),
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
@@ -195,7 +195,7 @@ class SavingGoalService {
         'Authorization': 'Bearer $token',
       },
       body: jsonEncode({'amount': amount}),
-    );
+    ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);

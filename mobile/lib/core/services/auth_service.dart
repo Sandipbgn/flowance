@@ -83,7 +83,7 @@ class AuthService extends ChangeNotifier {
           'password': password,
           'dataPrivacyConsent': dataPrivacyConsent,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       _logger.info('Registration response status: ${response.statusCode}');
       _logger.fine('Registration response body: ${response.body}');
@@ -151,7 +151,7 @@ class AuthService extends ChangeNotifier {
           'email': email,
           'password': password,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       _logger.info('Login response status: ${response.statusCode}');
       _logger.fine('Login response body: ${response.body}');
@@ -252,7 +252,7 @@ class AuthService extends ChangeNotifier {
           if (email != null) 'email': email,
           if (profilePicture != null) 'profilePicture': profilePicture,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -291,7 +291,7 @@ class AuthService extends ChangeNotifier {
           'currentPassword': currentPassword,
           'newPassword': newPassword,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       return response.statusCode == 200;
     } catch (e) {
@@ -317,7 +317,7 @@ class AuthService extends ChangeNotifier {
           'Authorization': 'Bearer $_token',
         },
         body: json.encode(financialGoals),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -366,7 +366,7 @@ class AuthService extends ChangeNotifier {
         Uri.parse('${ApiConstants.baseUrl}${ApiConstants.refreshToken}'),
         headers: {'Content-Type': 'application/json'},
         body: json.encode({'refreshToken': refresh}),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = json.decode(response.body);
         _token = data['token'];
@@ -394,7 +394,7 @@ class AuthService extends ChangeNotifier {
           'Authorization': 'Bearer $_token',
         },
         body: json.encode({'password': password}),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
       if (response.statusCode == 204) {
         await logout();
         return {'success': true};
@@ -418,7 +418,7 @@ class AuthService extends ChangeNotifier {
         headers: {
           'Authorization': 'Bearer $_token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

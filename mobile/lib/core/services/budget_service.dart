@@ -28,7 +28,7 @@ class BudgetService {
           'month': month,
           'year': year,
         }),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 201) {
         return Budget.fromJson(jsonDecode(response.body));
@@ -69,7 +69,7 @@ class BudgetService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         final List<dynamic> jsonData = jsonDecode(response.body);
@@ -94,7 +94,7 @@ class BudgetService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         return Budget.fromJson(jsonDecode(response.body));
@@ -132,7 +132,7 @@ class BudgetService {
           'Authorization': 'Bearer $token',
         },
         body: jsonEncode(updateData),
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       if (response.statusCode == 200) {
         return Budget.fromJson(jsonDecode(response.body));
@@ -156,7 +156,7 @@ class BudgetService {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       return response.statusCode == 200;
     } catch (e) {
