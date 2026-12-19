@@ -42,9 +42,11 @@ void main() {
     test('money', () {
       expect(p.currency, 'NPR'); // app default
       expect(p.formatMoney(1234.5), 'Rs 1,234.50');
+      expect(p.formatMoney(1234), 'Rs 1,234'); // whole amounts carry no .00
+      expect(p.formatMoney(-450), '-Rs 450');
       p.currency = 'USD';
       expect(p.formatMoney(1234.5), '\$1,234.50');
-      expect(p.formatMoney(-9), '-\$9.00');
+      expect(p.formatMoney(-9), '-\$9');
       p.currency = 'JPY';
       expect(p.formatMoney(1500), '¥1,500');
     });

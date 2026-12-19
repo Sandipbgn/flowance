@@ -24,7 +24,7 @@ void main() {
       AppRoutes.addExpense, AppRoutes.editExpense, AppRoutes.insights,
       AppRoutes.profile, AppRoutes.savings, AppRoutes.createSavingGoal,
       AppRoutes.income, AppRoutes.addIncome, AppRoutes.manageCatalog,
-      AppRoutes.notifications, AppRoutes.preferences,
+      AppRoutes.notifications, AppRoutes.preferences, AppRoutes.activity,
       '/savings/abc-123', '/savings/abc-123/edit',
     ];
     for (final n in names) {

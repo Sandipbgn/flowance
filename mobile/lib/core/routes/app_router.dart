@@ -19,6 +19,8 @@ import '../../screens/income/add_income_screen.dart';
 import '../../screens/catalog/manage_catalog_screen.dart';
 import '../../screens/notifications/notifications_screen.dart';
 import '../../screens/profile/preferences_screen.dart';
+import '../../screens/add/add_transaction_screen.dart';
+import '../../screens/activity/activity_screen.dart';
 
 class AppRouter {
   // Used by MaterialApp.onGenerateRoute: every Navigator.pushNamed in the app lands here.
@@ -54,7 +56,9 @@ class AppRouter {
       case AppRoutes.expenses:
         return page(const ExpenseListScreen());
       case AppRoutes.addExpense:
-        return page(const AddExpenseScreen());
+        return page(const AddTransactionScreen());
+      case AppRoutes.activity:
+        return page(const ActivityScreen());
       case AppRoutes.editExpense:
         // arguments: expense id (String) or {'expenseId': ...}
         return page(AddExpenseScreen(
@@ -72,9 +76,10 @@ class AppRouter {
       case AppRoutes.income:
         return page(const IncomeListScreen());
       case AppRoutes.addIncome:
-        // arguments: optional income JSON map to edit
-        return page(AddIncomeScreen(
-            income: args is Map<String, dynamic> ? args : null));
+        // arguments: an income JSON map to edit; none = the new add form on its Income side
+        return page(args is Map<String, dynamic>
+            ? AddIncomeScreen(income: args)
+            : const AddTransactionScreen(income: true));
       case AppRoutes.manageCatalog:
         return page(const ManageCatalogScreen());
       case AppRoutes.notifications:
@@ -103,6 +108,7 @@ class AppRoutes {
   static const String expenses = '/expenses';
   static const String addExpense = '/expenses/add';
   static const String editExpense = '/expenses/edit'; // Added missing route
+  static const String activity = '/activity';
   static const String insights = '/insights';
   static const String profile = '/profile';
 

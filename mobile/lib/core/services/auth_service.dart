@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:logging/logging.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/api_constants.dart';
@@ -9,6 +10,8 @@ import '../../models/user_model.dart';
 
 class AuthService extends ChangeNotifier {
   static final _logger = Logger('AuthService');
+  // Tokens live in the Keychain / Android Keystore, never in plain SharedPreferences.
+  static const _secure = FlutterSecureStorage();
 
   User? _currentUser;
   String? _token;
@@ -20,8 +23,12 @@ class AuthService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _token != null;
 
+  /// Completes once the saved session (if any) has been read. main() waits for it
+  /// so the app opens on Home, not on Login, for a signed-in user.
+  late final Future<void> ready = _loadUserFromStorage();
+
   AuthService() {
-    _loadUserFromStorage();
+    ready; // start loading
   }
 
   Future<void> _loadUserFromStorage() async {
@@ -30,12 +37,22 @@ class AuthService extends ChangeNotifier {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
+      var token = await _secure.read(key: 'token');
+      var refresh = await _secure.read(key: 'refreshToken');
+      // One-time move of tokens that older versions kept in SharedPreferences.
+      if (token == null && prefs.getString('token') != null) {
+        token = prefs.getString('token');
+        refresh = prefs.getString('refreshToken');
+        await _secure.write(key: 'token', value: token);
+        if (refresh != null) await _secure.write(key: 'refreshToken', value: refresh);
+      }
+      await prefs.remove('token');
+      await prefs.remove('refreshToken');
       final userJson = prefs.getString('user');
 
       if (token != null && userJson != null) {
         _token = token;
-        _refreshToken = prefs.getString('refreshToken');
+        _refreshToken = refresh;
         _currentUser = User.fromJson(json.decode(userJson));
       }
     } catch (e) {
@@ -50,14 +67,14 @@ class AuthService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
 
     if (_token != null && _currentUser != null) {
-      await prefs.setString('token', _token!);
+      await _secure.write(key: 'token', value: _token);
       if (_refreshToken != null) {
-        await prefs.setString('refreshToken', _refreshToken!);
+        await _secure.write(key: 'refreshToken', value: _refreshToken);
       }
       await prefs.setString('user', json.encode(_currentUser!.toJson()));
     } else {
-      await prefs.remove('token');
-      await prefs.remove('refreshToken');
+      await _secure.delete(key: 'token');
+      await _secure.delete(key: 'refreshToken');
       await prefs.remove('user');
     }
   }
@@ -86,7 +103,6 @@ class AuthService extends ChangeNotifier {
       ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       _logger.info('Registration response status: ${response.statusCode}');
-      _logger.fine('Registration response body: ${response.body}');
 
       if (response.statusCode == 201) {
         try {
@@ -154,7 +170,6 @@ class AuthService extends ChangeNotifier {
       ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
       _logger.info('Login response status: ${response.statusCode}');
-      _logger.fine('Login response body: ${response.body}');
 
       if (response.statusCode == 201) {
         try {
@@ -216,6 +231,15 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
 
     try {
+      if (_token != null) {
+        // Best effort: revokes this account's tokens on the server. Offline logout still works locally.
+        try {
+          await http
+              .post(Uri.parse('${ApiConstants.baseUrl}/auth/logout'),
+                  headers: {'Authorization': 'Bearer $_token'})
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
       _token = null;
       _refreshToken = null;
       _currentUser = null;
@@ -342,8 +366,7 @@ class AuthService extends ChangeNotifier {
     }
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString('token');
+      final token = await _secure.read(key: 'token');
 
       if (token != null) {
         _token = token;

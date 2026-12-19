@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
@@ -21,9 +23,11 @@ import 'core/services/preferences_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   // Setup logging
-  Logger.root.level = Level.ALL;
+  // Release builds log warnings and errors only (never request/response bodies or tokens).
+  Logger.root.level = kReleaseMode ? Level.WARNING : Level.INFO;
   Logger.root.onRecord.listen((record) {
     debugPrint(
         '${record.level.name}: ${record.time}: ${record.loggerName}: ${record.message}');
@@ -31,6 +35,7 @@ void main() async {
 
   // Initialize services
   final authService = AuthService();
+  await authService.ready;
   final expenseService = ExpenseService();
   final expenseRepository = UnifiedExpenseRepository();
   final apiClient = ApiClient(authService);

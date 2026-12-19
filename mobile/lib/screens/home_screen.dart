@@ -1,123 +1,135 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_theme.dart';
-import '../core/services/auth_service.dart';
 import '../core/routes/app_router.dart';
-import '../core/services/sync_service.dart';
+import '../core/services/auth_service.dart';
 import '../core/services/preferences_service.dart';
-import 'dashboard/dashboard_screen.dart';
-import 'income/income_list_screen.dart';
+import '../core/services/sync_service.dart';
 import 'budget/budget_overview_screen.dart';
-import 'expenses/expense_list_screen.dart';
+import 'dashboard/dashboard_screen.dart';
 import 'insights/insights_screen.dart';
+import 'profile/profile_screen.dart';
 
+/// App shell: Home | Insight | (+) | Budget | Settings.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  _HomeScreenState createState() => _HomeScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _currentIndex = 0;
+  int _tab = 0;
+  // Bumped after something is added so every tab reloads its data.
+  int _version = 0;
 
-  // Dashboard / Insights / Income read server data, so sync before showing them.
-  static const _serverTabs = {0, 2, 4};
-
-  final List<Widget> _screens = [
-    const DashboardScreen(),
-    const ExpenseListScreen(),
-    const IncomeListScreen(),
-    const BudgetOverviewScreen(),
-    const InsightsScreen(),
-  ];
-
-  final List<String> _titles = [
-    'Dashboard',
-    'Expenses',
-    'Income',
-    'Budget',
-    'Insights & Reports',
-  ];
+  // Home and Insight read server-computed numbers: push local changes first.
+  static const _serverTabs = {0, 1};
 
   @override
   void initState() {
     super.initState();
-    _checkAuthStatus();
+    _bootstrap();
   }
 
-  Future<void> _checkAuthStatus() async {
-    final authService = Provider.of<AuthService>(context, listen: false);
-    await authService.checkAuthStatus();
+  Future<void> _bootstrap() async {
+    final auth = context.read<AuthService>();
+    await auth.checkAuthStatus();
     if (!mounted) return;
-    Provider.of<PreferencesService>(context, listen: false).load();
-    Provider.of<SyncService>(context, listen: false).sync();
+    context.read<PreferencesService>().load();
+    context.read<SyncService>().sync();
+  }
+
+  Future<void> _go(int i) async {
+    if (_serverTabs.contains(i)) {
+      await context.read<SyncService>().sync();
+      if (!mounted) return;
+    }
+    setState(() => _tab = i);
+  }
+
+  Future<void> _add() async {
+    await Navigator.of(context).pushNamed(AppRoutes.addExpense);
+    if (!mounted) return;
+    await context.read<SyncService>().sync();
+    if (!mounted) return;
+    setState(() => _version++);
   }
 
   @override
   Widget build(BuildContext context) {
+    final pages = <Widget>[
+      DashboardScreen(key: ValueKey('home$_version'), onSeeAll: () => _go(1)),
+      InsightsScreen(key: ValueKey('insight$_version')),
+      BudgetOverviewScreen(key: ValueKey('budget$_version')),
+      ProfileScreen(key: ValueKey('settings$_version')),
+    ];
+    // Home and Settings draw their own top area; the other two get a plain title bar.
+    final PreferredSizeWidget? bar = _tab == 1 || _tab == 2
+        ? AppBar(
+            title: Text(_tab == 1 ? 'Insight' : 'Budget'),
+            actions: [
+              IconButton(
+                tooltip: 'Notifications',
+                icon: const Icon(Icons.notifications_none),
+                onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
+              ),
+            ],
+          )
+        : null;
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _titles[_currentIndex],
-          style: const TextStyle(fontWeight: FontWeight.bold),
+      extendBody: true,
+      appBar: bar,
+      body: IndexedStack(index: _tab, children: pages),
+      floatingActionButton: SizedBox(
+        width: 62,
+        height: 62,
+        child: FloatingActionButton(
+          tooltip: 'Add transaction',
+          onPressed: _add,
+          child: const Icon(Icons.add, size: 32),
         ),
-        centerTitle: true,
-        elevation: 0,
-        actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () =>
-                Navigator.of(context).pushNamed(AppRoutes.notifications),
-          ),
-          IconButton(
-            tooltip: 'Savings goals',
-            icon: const Icon(Icons.savings_outlined),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.savings),
-          ),
-          IconButton(
-            tooltip: 'Profile',
-            icon: const Icon(Icons.person_outline),
-            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.profile),
-          ),
-        ],
       ),
-      body: IndexedStack(index: _currentIndex, children: _screens),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (index) async {
-          if (_serverTabs.contains(index)) {
-            // Push local changes first so server-computed numbers are current.
-            await Provider.of<SyncService>(context, listen: false).sync();
-            if (!mounted) return;
-          }
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppTheme.primaryColor,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.dashboard), label: 'Home'),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long),
-            label: 'Expenses',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.trending_up),
-            label: 'Income',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.account_balance_wallet),
-            label: 'Budget',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.insights),
-            label: 'Insights',
-          ),
-        ],
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: BottomAppBar(
+        notchMargin: 7,
+        child: Row(children: [
+          _NavItem(Icons.home_outlined, Icons.home_rounded, 'Home', _tab == 0, () => _go(0)),
+          _NavItem(Icons.show_chart, Icons.show_chart, 'Insight', _tab == 1, () => _go(1)),
+          const SizedBox(width: 76), // room for the docked +
+          _NavItem(Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, 'Budget', _tab == 2, () => _go(2)),
+          _NavItem(Icons.tune, Icons.tune, 'Settings', _tab == 3, () => _go(3)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  final IconData icon, activeIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _NavItem(this.icon, this.activeIcon, this.label, this.selected, this.onTap);
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? (AppTheme.isDark(context) ? AppTheme.indigoLight : AppTheme.indigo) : AppTheme.sub(context);
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(selected ? activeIcon : icon, color: color, size: 25),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: color)),
+          ]),
+        ),
       ),
     );
   }

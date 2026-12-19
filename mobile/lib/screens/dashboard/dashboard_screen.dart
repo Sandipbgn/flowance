@@ -1,781 +1,331 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/expense_repository.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/api_client.dart';
+import '../../core/services/auth_service.dart';
 import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/services/sync_service.dart';
+import '../../widgets/ui.dart';
 
+/// Home: this month at a glance (spent vs budget, trend, categories, latest).
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  /// Opens the Insight tab (set by the shell).
+  final VoidCallback? onSeeAll;
+  const DashboardScreen({super.key, this.onSeeAll});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  static const List<Color> _palette = [
-    AppTheme.primaryColor,
-    AppTheme.foodColor,
-    AppTheme.transportColor,
-    AppTheme.housingColor,
-    AppTheme.utilityColor,
-    AppTheme.entertainmentColor,
-    AppTheme.healthcareColor,
-    AppTheme.secondaryColor,
-    AppTheme.otherColor,
-  ];
-
-  bool _isLoading = true;
-  String? _errorMessage;
   Map<String, dynamic>? _data;
+  List<double> _daily = [];
+  int _count = 0;
+  double _largest = 0;
+  String _largestTitle = '';
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _loadDashboard();
+    _load();
   }
 
-  Future<void> _loadDashboard({bool syncFirst = false}) async {
+  double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+
+  Future<void> _load({bool sync = false}) async {
     if (!mounted) return;
     setState(() {
-      if (_data == null) {
-        _isLoading = true;
-      }
-      _errorMessage = null;
+      _loading = _data == null;
+      _error = null;
     });
-
     try {
-      if (syncFirst) {
+      if (sync) {
         await context.read<SyncService>().sync();
         if (!mounted) return;
       }
       final api = context.read<FinanceApi>();
-      final result = await api.dashboard();
+      final repo = context.read<ExpenseRepository>();
+      final now = DateTime.now();
+      final dash = await api.dashboard();
+      final month = await repo.getExpenses(startDate: DateTime(now.year, now.month, 1), endDate: DateTime(now.year, now.month + 1, 0));
+      final daily = List<double>.filled(now.day, 0);
+      var largest = 0.0, title = '';
+      for (final e in month) {
+        if (e.date.month == now.month && e.date.day <= now.day) daily[e.date.day - 1] += e.amount;
+        if (e.amount > largest) {
+          largest = e.amount;
+          title = e.description;
+        }
+      }
       if (!mounted) return;
       setState(() {
-        _data = result;
-        _isLoading = false;
+        _data = dash;
+        _daily = daily;
+        _count = month.length;
+        _largest = largest;
+        _largestTitle = title;
+        _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e is ApiException
-            ? e.message
-            : 'Failed to load dashboard. Please check your connection.';
-        _isLoading = false;
+        _error = e is ApiException ? e.message : 'Could not load. Check your connection and pull down to retry.';
+        _loading = false;
       });
     }
-  }
-
-  Future<void> _openRoute(String routeName) async {
-    await Navigator.of(context).pushNamed(routeName);
-    if (!mounted) return;
-    await _loadDashboard(syncFirst: true);
-  }
-
-  double _asDouble(dynamic value) {
-    if (value is num) return value.toDouble();
-    if (value is String) return double.tryParse(value) ?? 0.0;
-    return 0.0;
-  }
-
-  String _formatCategory(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return 'Other';
-    final s = raw.trim();
-    return s[0].toUpperCase() + s.substring(1);
-  }
-
-  String _formatDate(PreferencesService prefs, dynamic raw) {
-    if (raw == null) return '';
-    final parsed = DateTime.tryParse(raw.toString());
-    if (parsed == null) return raw.toString();
-    return prefs.formatDate(parsed);
-  }
-
-  Color _categoryColor(String category, int index) {
-    switch (category.toLowerCase()) {
-      case 'food':
-        return AppTheme.foodColor;
-      case 'transportation':
-      case 'transport':
-        return AppTheme.transportColor;
-      case 'housing':
-        return AppTheme.housingColor;
-      case 'utilities':
-        return AppTheme.utilityColor;
-      case 'entertainment':
-        return AppTheme.entertainmentColor;
-      case 'healthcare':
-        return AppTheme.healthcareColor;
-      case 'savings':
-        return AppTheme.secondaryColor;
-      default:
-        return _palette[index % _palette.length];
-    }
-  }
-
-  Color _budgetColor(double percentUsed) {
-    if (percentUsed >= 100) return Colors.red;
-    if (percentUsed >= 80) return Colors.orange;
-    return AppTheme.secondaryColor;
   }
 
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesService>();
+    final user = context.watch<AuthService>().currentUser;
+    final theme = Theme.of(context);
+    final now = DateTime.now();
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final daysLeft = daysInMonth - now.day;
 
-    if (_isLoading && _data == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
+    final d = _data;
+    final spent = d == null ? 0.0 : _num(d['totalExpenses']);
+    final usage = ((d?['budgetUsage'] as List?) ?? []).cast<Map<String, dynamic>>();
+    final byCat = ((d?['spendingByCategory'] as List?) ?? []).cast<Map<String, dynamic>>();
+    final catBudgets = usage.where((b) => b['category'] != null).toList();
+    final overall = usage.where((b) => b['category'] == null).toList();
+    final budgetTotal = catBudgets.isNotEmpty
+        ? catBudgets.fold<double>(0, (s, b) => s + _num(b['amount']))
+        : (overall.isNotEmpty ? _num(overall.first['amount']) : 0.0);
+    // Compare like with like: spending on budgeted categories against those budgets.
+    final budgetedSpent = catBudgets.isNotEmpty ? catBudgets.fold<double>(0, (s, b) => s + _num(b['spent'])) : spent;
+    final pctUsed = budgetTotal > 0 ? (budgetedSpent / budgetTotal * 100).round() : 0;
+    final avg = now.day > 0 ? spent / now.day : 0.0;
+    final safe = daysLeft > 0 && budgetTotal > budgetedSpent ? (budgetTotal - budgetedSpent) / daysLeft : 0.0;
+    final recent = ((d?['recentTransactions'] as List?) ?? []).cast<Map<String, dynamic>>().take(5).toList();
+    final initials = user == null ? '' : '${user.firstName.isEmpty ? '' : user.firstName[0]}${user.lastName.isEmpty ? '' : user.lastName[0]}'.toUpperCase();
 
-    if (_errorMessage != null && _data == null) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null && _data == null) {
       return RefreshIndicator(
-        onRefresh: () => _loadDashboard(syncFirst: true),
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
-          children: [
-            const SizedBox(height: 80),
-            const Icon(Icons.cloud_off, size: 56, color: Colors.grey),
-            const SizedBox(height: 16),
-            Text(
-              _errorMessage!,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: ElevatedButton.icon(
-                onPressed: () => _loadDashboard(syncFirst: true),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ),
-          ],
-        ),
+        onRefresh: () => _load(sync: true),
+        child: ListView(children: [
+          const SizedBox(height: 140),
+          Icon(Icons.cloud_off, size: 52, color: AppTheme.sub(context)),
+          const SizedBox(height: 14),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 32), child: Text(_error!, textAlign: TextAlign.center, style: theme.textTheme.bodyLarge)),
+          const SizedBox(height: 16),
+          Center(child: OutlinedButton(onPressed: () => _load(sync: true), child: const Text('Try again'))),
+        ]),
       );
     }
 
-    final data = _data ?? <String, dynamic>{};
-    final range = data['range'] as Map<String, dynamic>?;
-    final totalIncome = _asDouble(data['totalIncome']);
-    final totalExpenses = _asDouble(data['totalExpenses']);
-    final netBalance = _asDouble(data['netBalance']);
-    final spendingByCategory =
-        (data['spendingByCategory'] as List? ?? []).cast<Map<String, dynamic>>();
-    final budgetUsage =
-        (data['budgetUsage'] as List? ?? []).cast<Map<String, dynamic>>();
-    final recentTransactions = (data['recentTransactions'] as List? ?? [])
-        .cast<Map<String, dynamic>>()
-        .take(10)
-        .toList();
-
-    final isEmptyDashboard = totalIncome == 0 &&
-        totalExpenses == 0 &&
-        spendingByCategory.isEmpty &&
-        budgetUsage.isEmpty &&
-        recentTransactions.isEmpty;
-
     return RefreshIndicator(
-      onRefresh: () => _loadDashboard(syncFirst: true),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_errorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: AppTheme.errorColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: AppTheme.errorColor, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: const TextStyle(color: AppTheme.errorColor),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => _loadDashboard(syncFirst: true),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          _buildQuickActions(),
-          const SizedBox(height: 16),
-          _buildSummarySection(
-            prefs: prefs,
-            range: range,
-            totalIncome: totalIncome,
-            totalExpenses: totalExpenses,
-            netBalance: netBalance,
-          ),
-          if (isEmptyDashboard) ...[
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    const Icon(Icons.account_balance_wallet_outlined,
-                        size: 44, color: AppTheme.primaryColor),
-                    const SizedBox(height: 10),
-                    Text(
-                      'No activity yet this month',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Use the quick actions above to record an expense or income.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          _buildSpendingByCategoryCard(prefs, spendingByCategory),
-          const SizedBox(height: 16),
-          _buildBudgetUsageCard(prefs, budgetUsage),
-          const SizedBox(height: 16),
-          _buildRecentTransactionsCard(prefs, recentTransactions),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickActions() {
-    return Row(
-      children: [
-        Expanded(
-          child: _QuickActionButton(
-            icon: Icons.remove_circle_outline,
-            label: 'Add expense',
-            color: AppTheme.errorColor,
-            onTap: () => _openRoute(AppRoutes.addExpense),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _QuickActionButton(
-            icon: Icons.add_circle_outline,
-            label: 'Add income',
-            color: AppTheme.secondaryColor,
-            onTap: () => _openRoute(AppRoutes.addIncome),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _QuickActionButton(
-            icon: Icons.savings_outlined,
-            label: 'Savings goals',
-            color: AppTheme.primaryColor,
-            onTap: () => _openRoute(AppRoutes.savings),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSummarySection({
-    required PreferencesService prefs,
-    required Map<String, dynamic>? range,
-    required double totalIncome,
-    required double totalExpenses,
-    required double netBalance,
-  }) {
-    final startStr = _formatDate(prefs, range?['start']);
-    final endStr = _formatDate(prefs, range?['end']);
-    final rangeLabel = (startStr.isNotEmpty && endStr.isNotEmpty)
-        ? '$startStr – $endStr'
-        : 'Current month';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Monthly Overview',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Text(
-              rangeLabel,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
+      onRefresh: () => _load(sync: true),
+      child: ListView(padding: EdgeInsets.zero, children: [
+        Stack(children: [
+          GradientHeader(
+            padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 20, 56),
+            child: Column(children: [
+              Row(children: [
                 CircleAvatar(
-                  backgroundColor: (netBalance >= 0
-                          ? AppTheme.primaryColor
-                          : AppTheme.errorColor)
-                      .withOpacity(0.12),
-                  child: Icon(
-                    Icons.account_balance_wallet,
-                    color: netBalance >= 0
-                        ? AppTheme.primaryColor
-                        : AppTheme.errorColor,
-                  ),
+                  radius: 22,
+                  backgroundColor: Colors.white.withOpacity(0.22),
+                  child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
                 ),
-                const SizedBox(width: 14),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Net Balance',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        prefs.formatMoney(netBalance),
-                        style: Theme.of(context)
-                            .textTheme
-                            .displaySmall
-                            ?.copyWith(
-                              color: netBalance >= 0
-                                  ? AppTheme.secondaryDarkColor
-                                  : AppTheme.errorColor,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: _SummaryMiniCard(
-                label: 'Income',
-                value: prefs.formatMoney(totalIncome),
-                icon: Icons.trending_up,
-                color: AppTheme.secondaryColor,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _SummaryMiniCard(
-                label: 'Expenses',
-                value: prefs.formatMoney(totalExpenses),
-                icon: Icons.trending_down,
-                color: AppTheme.errorColor,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSpendingByCategoryCard(
-    PreferencesService prefs,
-    List<Map<String, dynamic>> items,
-  ) {
-    final validItems =
-        items.where((item) => _asDouble(item['total']) > 0).toList();
-    final total = validItems.fold<double>(
-        0.0, (sum, item) => sum + _asDouble(item['total']));
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Spending by category',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            if (validItems.isEmpty || total <= 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Center(
-                  child: Text(
-                    'No spending recorded for this month.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              )
-            else ...[
-              SizedBox(
-                height: 190,
-                child: PieChart(
-                  PieChartData(
-                    sectionsSpace: 2,
-                    centerSpaceRadius: 38,
-                    sections: List.generate(validItems.length, (i) {
-                      final item = validItems[i];
-                      final category = (item['category'] ?? 'other').toString();
-                      final value = _asDouble(item['total']);
-                      final pct = (value / total) * 100;
-                      return PieChartSectionData(
-                        color: _categoryColor(category, i),
-                        value: value,
-                        radius: 62,
-                        title: pct >= 6 ? '${pct.toStringAsFixed(0)}%' : '',
-                        titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      );
-                    }),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              ...List.generate(validItems.length, (i) {
-                final item = validItems[i];
-                final category = (item['category'] ?? 'other').toString();
-                final value = _asDouble(item['total']);
-                final pct = (value / total) * 100;
-                final color = _categoryColor(category, i);
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _formatCategory(category),
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                      Text(
-                        '${pct.toStringAsFixed(1)}%',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        prefs.formatMoney(value),
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBudgetUsageCard(
-    PreferencesService prefs,
-    List<Map<String, dynamic>> budgets,
-  ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Budget usage',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            if (budgets.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                  child: Text(
-                    'No budgets set for this month.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              )
-            else
-              ...List.generate(budgets.length, (i) {
-                final b = budgets[i];
-                final rawCategory = b['category'] as String?;
-                final label = rawCategory == null
-                    ? 'Overall Budget'
-                    : _formatCategory(rawCategory);
-                final amount = _asDouble(b['amount']);
-                final spent = _asDouble(b['spent']);
-                final remaining = _asDouble(b['remaining']);
-                final percentUsed = _asDouble(b['percentUsed']);
-                final barColor = _budgetColor(percentUsed);
-                final progress = (percentUsed / 100).clamp(0.0, 1.0);
-
-                return Padding(
-                  padding: EdgeInsets.only(
-                      bottom: i == budgets.length - 1 ? 0 : 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              label,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          Text(
-                            '${percentUsed.toStringAsFixed(0)}%',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: barColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 8,
-                        borderRadius: BorderRadius.circular(4),
-                        backgroundColor: Colors.grey.withOpacity(0.2),
-                        color: barColor,
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${prefs.formatMoney(spent)} / ${prefs.formatMoney(amount)}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          Text(
-                            remaining < 0
-                                ? 'Over by ${prefs.formatMoney(remaining.abs())}'
-                                : '${prefs.formatMoney(remaining)} left',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                  color: remaining < 0
-                                      ? Colors.red
-                                      : AppTheme.secondaryDarkColor,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRecentTransactionsCard(
-    PreferencesService prefs,
-    List<Map<String, dynamic>> transactions,
-  ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Recent transactions',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            if (transactions.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Center(
-                  child: Text(
-                    'No recent transactions.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              )
-            else
-              ...List.generate(transactions.length, (i) {
-                final tx = transactions[i];
-                final isIncome = tx['type'] == 'income';
-                final amount = _asDouble(tx['amount']).abs();
-                final category = _formatCategory(tx['category']?.toString());
-                final rawDesc = tx['description']?.toString().trim();
-                final title =
-                    (rawDesc != null && rawDesc.isNotEmpty) ? rawDesc : category;
-                final dateText = _formatDate(prefs, tx['date']);
-                final color =
-                    isIncome ? AppTheme.secondaryDarkColor : AppTheme.errorColor;
-
-                return Column(
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: color.withOpacity(0.12),
-                        child: Icon(
-                          isIncome ? Icons.trending_up : Icons.receipt_long,
-                          color: color,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        dateText.isNotEmpty
-                            ? '$category • $dateText'
-                            : category,
-                      ),
-                      trailing: Text(
-                        '${isIncome ? '+' : '-'}${prefs.formatMoney(amount)}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: color,
-                        ),
-                      ),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(20)),
+                      child: Text(DateFormat('MMMM yyyy').format(now), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
                     ),
-                    if (i < transactions.length - 1) const Divider(height: 1),
-                  ],
-                );
-              }),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickActionButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _QuickActionButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: color, size: 22),
-              const SizedBox(height: 6),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: 'Notifications',
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), shape: BoxShape.circle),
+                      child: const Icon(Icons.notifications_none, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 26),
+              const Text('Spent this month', style: TextStyle(color: Colors.white, fontSize: 15)),
+              const SizedBox(height: 2),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(prefs.formatMoney(spent), style: AppTheme.amount(context, size: 46, color: Colors.white))),
+              const SizedBox(height: 4),
               Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).textTheme.bodyLarge?.color,
-                    ),
+                budgetTotal > 0 ? '$pctUsed% of ${prefs.formatMoney(budgetTotal)} budget used • $daysLeft days left' : 'No budget set yet • $daysLeft days left',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
               ),
-            ],
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(18)),
+                child: Row(children: [
+                  _Stat(label: 'Daily average', value: prefs.formatMoney(avg.round()), sub: budgetTotal > 0 ? 'Safe: ${prefs.formatMoney(safe.round())}/day' : 'so far'),
+                  Container(width: 1, height: 52, color: Colors.white.withOpacity(0.25)),
+                  _Stat(label: 'Transactions', value: '$_count', sub: 'this month'),
+                  Container(width: 1, height: 52, color: Colors.white.withOpacity(0.25)),
+                  _Stat(label: 'Largest expense', value: prefs.formatMoney(_largest.round()), sub: _largestTitle.isEmpty ? '—' : _largestTitle),
+                ]),
+              ),
+            ]),
           ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              height: 28,
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+            ),
+          ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FlowCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('Spending Trend • ${DateFormat('MMMM').format(now)}', style: theme.textTheme.titleMedium),
+                  Text('Peak ${prefs.formatMoney(_daily.isEmpty ? 0 : _daily.reduce((a, b) => a > b ? a : b).round())}/day', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.indigo)),
+                ]),
+                const SizedBox(height: 10),
+                _daily.length < 2 ? SizedBox(height: 60, child: Center(child: Text('The chart appears after the 2nd day of the month.', style: theme.textTheme.bodySmall))) : TrendChart(values: _daily),
+                const SizedBox(height: 6),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('${DateFormat('MMM').format(now)} 1', style: theme.textTheme.labelSmall),
+                  Text('Today', style: theme.textTheme.labelSmall),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 20),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('Categories', style: theme.textTheme.titleLarge),
+              TextButton(onPressed: widget.onSeeAll, child: const Text('View all')),
+            ]),
+            if (catBudgets.isEmpty && byCat.isEmpty)
+              FlowCard(child: Text('No spending yet this month.', style: theme.textTheme.bodySmall))
+            else
+              SizedBox(
+                height: 132,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (catBudgets.isNotEmpty)
+                      for (final b in catBudgets) _catCard(prefs, '${b['category']}', _num(b['spent']), _num(b['amount']))
+                    else
+                      for (final c in byCat) _catCard(prefs, '${c['category']}', _num(c['total']), 0),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 20),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('Latest', style: theme.textTheme.titleLarge),
+              TextButton(onPressed: () => Navigator.of(context).pushNamed(AppRoutes.activity).then((_) => _load(sync: true)), child: const Text('View all')),
+            ]),
+            FlowCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: recent.isEmpty
+                  ? Padding(padding: const EdgeInsets.symmetric(vertical: 20), child: Center(child: Text('Nothing yet. Tap + to add your first transaction.', style: theme.textTheme.bodySmall)))
+                  : Column(children: [
+                      for (var i = 0; i < recent.length; i++) _latestRow(prefs, recent[i], last: i == recent.length - 1),
+                    ]),
+            ),
+          ]),
         ),
+      ]),
+    );
+  }
+
+  Widget _catCard(PreferencesService prefs, String name, double spent, double limit) {
+    final v = catVisual(name);
+    final pct = limit > 0 ? (spent / limit * 100).round() : 0;
+    final hot = pct >= 85;
+    return Container(
+      width: 150,
+      margin: const EdgeInsets.only(right: 12),
+      child: FlowCard(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: v.color, shape: BoxShape.circle)),
+            const SizedBox(width: 7),
+            Expanded(child: Text(capitalize(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
+          ]),
+          const SizedBox(height: 8),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(prefs.formatMoney(spent.round()), style: AppTheme.amount(context, size: 21))),
+          const SizedBox(height: 10),
+          if (limit > 0) ...[
+            FlowBar(value: spent / limit, color: hot ? AppTheme.money(context, income: false) : v.color, height: 6),
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('$pct%', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: hot ? AppTheme.money(context, income: false) : AppTheme.indigo)),
+              Flexible(child: Text('of ${prefs.formatMoney(limit.round())}', overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)),
+            ]),
+          ] else
+            Text('No limit set', style: Theme.of(context).textTheme.bodySmall),
+        ]),
       ),
+    );
+  }
+
+  Widget _latestRow(PreferencesService prefs, Map<String, dynamic> t, {required bool last}) {
+    final income = t['type'] == 'income';
+    final cat = '${t['category'] ?? 'other'}';
+    final v = catVisual(cat);
+    final desc = '${t['description'] ?? ''}'.trim();
+    final date = DateTime.tryParse('${t['date']}');
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: AppTheme.rule(context)))),
+      child: Row(children: [
+        IconTile(icon: v.icon, color: v.color),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(desc.isEmpty ? capitalize(cat) : desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+            Text('${capitalize(cat)}${date == null ? '' : ' • ${prefs.formatDate(date)}'}', style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        Text('${income ? '+' : '−'}${prefs.formatMoney(_num(t['amount']).abs())}',
+            style: AppTheme.amount(context, size: 14.5, color: income ? AppTheme.money(context, income: true) : null)),
+      ]),
     );
   }
 }
 
-class _SummaryMiniCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-
-  const _SummaryMiniCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
+class _Stat extends StatelessWidget {
+  final String label, value, sub;
+  const _Stat({required this.label, required this.value, required this.sub});
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: color.withOpacity(0.12),
-              child: Icon(icon, color: color, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).textTheme.bodyLarge?.color,
-                        ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+  Widget build(BuildContext context) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Column(children: [
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 12)),
+            const SizedBox(height: 4),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: AppTheme.amount(context, size: 18, color: Colors.white, weight: FontWeight.w700))),
+            const SizedBox(height: 2),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
+          ]),
         ),
-      ),
-    );
-  }
+      );
 }

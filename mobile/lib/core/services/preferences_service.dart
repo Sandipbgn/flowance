@@ -34,7 +34,8 @@ class PreferencesService extends ChangeNotifier {
   /// e.g. "$1,234.50" using the chosen currency.
   String formatMoney(num amount) {
     final symbol = _symbols[currency] ?? '$currency ';
-    final fixed = amount.abs().toStringAsFixed(currency == 'JPY' ? 0 : 2);
+    final whole0 = currency == 'JPY' || amount == amount.roundToDouble(); // 450 shows as 450, 450.5 as 450.50
+    final fixed = amount.abs().toStringAsFixed(whole0 ? 0 : 2);
     final parts = fixed.split('.');
     final whole = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
     return '${amount < 0 ? '-' : ''}$symbol$whole${parts.length > 1 ? '.${parts[1]}' : ''}';
