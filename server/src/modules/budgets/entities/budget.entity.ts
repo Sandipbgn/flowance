@@ -1,23 +1,27 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
-import { ExpenseCategory } from './expense.entity';
 
+/** Budget for a month or custom date range. category null = overall budget for all expenses. */
 @Entity('budgets')
 export class Budget {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2 })
+  @Column({ type: 'decimal', precision: 12, scale: 2, transformer: { to: (v) => v, from: (v) => (v == null ? v : Number(v)) } })
   amount: number;
 
-  @Column({
-    type: 'enum',
-    enum: ExpenseCategory,
-  })
-  category: ExpenseCategory;
+  @Column({ type: 'varchar', nullable: true })
+  category: string | null;
 
   @Column({ type: 'int' })
   month: number;
+
+  /** Period covered, inclusive. Monthly budgets span the whole month; custom budgets any range. */
+  @Column({ type: 'date', nullable: true })
+  startDate: string;
+
+  @Column({ type: 'date', nullable: true })
+  endDate: string;
 
   @Column({ type: 'int' })
   year: number;

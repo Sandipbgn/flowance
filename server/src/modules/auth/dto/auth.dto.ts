@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, MinLength, IsBoolean } from 'class-validator';
+import { IsEmail, IsNotEmpty, MinLength, IsBoolean, IsString } from 'class-validator';
 
 export class LoginDto {
   @IsEmail()
@@ -29,8 +29,13 @@ export class RegisterDto {
   dataPrivacyConsent: boolean;
 }
 
+export class RefreshDto {
+  @IsString() @IsNotEmpty() refreshToken: string;
+}
+
 export class AuthResponseDto {
   token: string;
+  refreshToken: string;
   user: {
     id: string;
     email: string;

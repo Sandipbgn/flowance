@@ -1,4 +1,5 @@
-import { IsEmail, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -50,4 +51,20 @@ export class UserProfileDto {
   financialGoals: any;
   
   createdAt: Date;
+}
+
+export class NotificationPrefsDto {
+  @IsOptional() @IsBoolean() budgetAlerts?: boolean;
+  @IsOptional() @IsBoolean() summaryReminders?: boolean;
+}
+
+export class UpdatePreferencesDto {
+  @IsOptional() @IsString() @Length(3, 3) currency?: string;
+  @IsOptional() @IsString() dateFormat?: string;
+  @IsOptional() @IsIn(['light', 'dark', 'system']) theme?: 'light' | 'dark' | 'system';
+  @IsOptional() @ValidateNested() @Type(() => NotificationPrefsDto) notifications?: NotificationPrefsDto;
+}
+
+export class DeleteAccountDto {
+  @IsString() @MinLength(8) password: string;
 }

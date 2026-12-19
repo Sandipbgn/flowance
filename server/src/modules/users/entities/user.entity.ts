@@ -1,6 +1,26 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, BeforeInsert, BeforeUpdate, OneToMany } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, BeforeInsert } from 'typeorm';
 import { Exclude } from 'class-transformer';
 import * as bcrypt from 'bcrypt';
+
+export interface Preferences {
+  currency: string;
+  dateFormat: string;
+  theme: 'light' | 'dark' | 'system';
+  notifications: { budgetAlerts: boolean; summaryReminders: boolean };
+}
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  currency: 'NPR',
+  dateFormat: 'YYYY-MM-DD',
+  theme: 'system',
+  notifications: { budgetAlerts: true, summaryReminders: true },
+};
+
+export const withDefaults = (p?: Partial<Preferences> | null): Preferences => ({
+  ...DEFAULT_PREFERENCES,
+  ...p,
+  notifications: { ...DEFAULT_PREFERENCES.notifications, ...p?.notifications },
+});
 
 @Entity('users')
 export class User {
@@ -32,6 +52,9 @@ export class User {
   @Column({ nullable: true, type: 'json' })
   financialGoals: any;
 
+  @Column({ type: 'json', nullable: true })
+  preferences: Partial<Preferences> | null;
+
   @Column({ default: false })
   dataPrivacyConsent: boolean;
 
@@ -41,14 +64,10 @@ export class User {
   @UpdateDateColumn()
   updatedAt: Date;
 
+  /** Hashed on insert only; password changes hash explicitly (a BeforeUpdate hook re-hashed the hash on every save). */
   @BeforeInsert()
-  @BeforeUpdate()
   async hashPassword() {
-    // Only hash the password if it's been modified
-    if (this.password) {
-      const salt = await bcrypt.genSalt();
-      this.password = await bcrypt.hash(this.password, salt);
-    }
+    this.password = await bcrypt.hash(this.password, 10);
   }
 
   async validatePassword(password: string): Promise<boolean> {

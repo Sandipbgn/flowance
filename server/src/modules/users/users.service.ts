@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './entities/user.entity';
-import { UpdateUserDto, UpdatePasswordDto, UserProfileDto } from './dto/user.dto';
+import { User, Preferences, withDefaults } from './entities/user.entity';
+import { UpdateUserDto, UpdatePasswordDto, UserProfileDto, UpdatePreferencesDto, DeleteAccountDto } from './dto/user.dto';
 import * as bcrypt from 'bcrypt';
 
 @Injectable()
@@ -41,7 +41,12 @@ export class UsersService {
     // Update user properties
     if (updateUserDto.firstName) user.firstName = updateUserDto.firstName;
     if (updateUserDto.lastName) user.lastName = updateUserDto.lastName;
-    if (updateUserDto.email) user.email = updateUserDto.email;
+    if (updateUserDto.email && updateUserDto.email !== user.email) {
+      if (await this.userRepository.exists({ where: { email: updateUserDto.email } })) {
+        throw new ConflictException('User with this email already exists');
+      }
+      user.email = updateUserDto.email;
+    }
     if (updateUserDto.profilePicture) user.profilePicture = updateUserDto.profilePicture;
     
     // Save updated user
@@ -77,8 +82,34 @@ export class UsersService {
     }
     
     // Update password
-    user.password = updatePasswordDto.newPassword;
+    user.password = await bcrypt.hash(updatePasswordDto.newPassword, 10);
     await this.userRepository.save(user);
+  }
+
+  async getPreferences(id: string): Promise<Preferences> {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('User not found');
+    return withDefaults(user.preferences);
+  }
+
+  async updatePreferences(id: string, dto: UpdatePreferencesDto): Promise<Preferences> {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('User not found');
+    const patch = JSON.parse(JSON.stringify(dto)); // drops undefined keys so they can't wipe saved values
+    const current = withDefaults(user.preferences);
+    user.preferences = withDefaults({ ...current, ...patch, notifications: { ...current.notifications, ...patch.notifications } });
+    await this.userRepository.save(user);
+    return user.preferences as Preferences;
+  }
+
+  /** Hard delete; owned rows go with it via ON DELETE CASCADE. */
+  async deleteAccount(id: string, dto: DeleteAccountDto): Promise<void> {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('User not found');
+    if (!(await user.validatePassword(dto.password))) {
+      throw new UnauthorizedException('Password is incorrect');
+    }
+    await this.userRepository.delete(id);
   }
 
   async updateFinancialGoals(id: string, financialGoals: any): Promise<UserProfileDto> {

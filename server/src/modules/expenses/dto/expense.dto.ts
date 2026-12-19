@@ -1,75 +1,22 @@
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsDate } from 'class-validator';
+import { IsDate, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ExpenseCategory } from '../entities/expense.entity';
+import { OmitType, PartialType } from '@nestjs/swagger';
+import { TransactionFilterDto } from '../../../common/transaction-filter';
 
 export class CreateExpenseDto {
-  @IsNumber()
-  @IsNotEmpty()
-  amount: number;
-
-  @IsString()
-  @IsNotEmpty()
-  description: string;
-
-  @IsEnum(ExpenseCategory)
-  category: ExpenseCategory;
-
-  @Type(() => Date)
-  @IsDate()
-  date: Date;
-
-  @IsOptional()
-  @IsString()
-  tags?: string;
+  /** Client-generated UUID, so offline clients can sync idempotently (POST with a known id updates it). */
+  @IsOptional() @IsUUID() id?: string;
+  @IsNumber({ maxDecimalPlaces: 2 }) @IsPositive() amount: number;
+  @IsString() @IsNotEmpty() description: string;
+  @IsString() @IsNotEmpty() category: string;
+  @Type(() => Date) @IsDate() date: Date;
+  @IsOptional() @IsString() @MaxLength(50) paymentMethod?: string;
+  @IsOptional() @IsString() note?: string;
+  @IsOptional() @IsString() tags?: string;
 }
 
-export class UpdateExpenseDto {
-  @IsOptional()
-  @IsNumber()
-  amount?: number;
+export class UpdateExpenseDto extends PartialType(OmitType(CreateExpenseDto, ['id'] as const)) {}
 
-  @IsOptional()
-  @IsString()
-  description?: string;
-
-  @IsOptional()
-  @IsEnum(ExpenseCategory)
-  category?: ExpenseCategory;
-
-  @IsOptional()
-  @Type(() => Date)
-  @IsDate()
-  date?: Date;
-
-  @IsOptional()
-  @IsString()
-  tags?: string;
-}
-
-export class ExpenseFilterDto {
-  @IsOptional()
-  @IsEnum(ExpenseCategory)
-  category?: ExpenseCategory;
-
-  @IsOptional()
-  @Type(() => Date)
-  @IsDate()
-  startDate?: Date;
-
-  @IsOptional()
-  @Type(() => Date)
-  @IsDate()
-  endDate?: Date;
-
-  @IsOptional()
-  @IsNumber()
-  minAmount?: number;
-
-  @IsOptional()
-  @IsNumber()
-  maxAmount?: number;
-
-  @IsOptional()
-  @IsString()
-  searchTerm?: string;
+export class ExpenseFilterDto extends TransactionFilterDto {
+  @IsOptional() @IsString() paymentMethod?: string;
 }

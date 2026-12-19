@@ -1,0 +1,43 @@
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
+
+@Entity('incomes')
+export class Income {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'decimal', precision: 12, scale: 2, transformer: { to: (v) => v, from: (v) => (v == null ? v : Number(v)) } })
+  amount: number;
+
+  @Column()
+  description: string;
+
+  /** Name of a default or user-created income category. */
+  @Column({ type: 'varchar', default: 'other' })
+  category: string;
+
+  @Column({ type: 'date' })
+  date: Date;
+
+  @Column({ type: 'varchar', nullable: true })
+  receivingMethod?: string;
+
+  @Column({ type: 'text', nullable: true })
+  note?: string;
+
+  @ManyToOne(() => User, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'userId' })
+  user: User;
+
+  @Column()
+  userId: string;
+
+  @Column({ nullable: true })
+  tags?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

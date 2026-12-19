@@ -1,42 +1,57 @@
-import { Controller, Get, Put, Body, UseGuards, Request, ValidationPipe, Param } from '@nestjs/common';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { Controller, Get, Put, Delete, Body, HttpCode, Request } from '@nestjs/common';
+import { Protected } from '../../common/protected.decorator';
 import { UsersService } from './users.service';
-import { UpdateUserDto, UpdatePasswordDto, UserProfileDto } from './dto/user.dto';
+import { ApiTags } from '@nestjs/swagger';
+import { UpdateUserDto, UpdatePasswordDto, UserProfileDto, UpdatePreferencesDto, DeleteAccountDto } from './dto/user.dto';
 
+@ApiTags('Users')
+@Protected()
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @UseGuards(JwtAuthGuard)
   @Get('profile')
   getProfile(@Request() req): Promise<UserProfileDto> {
     return this.usersService.findOne(req.user.id);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Put('profile')
   updateProfile(
     @Request() req,
-    @Body(ValidationPipe) updateUserDto: UpdateUserDto,
+    @Body() updateUserDto: UpdateUserDto,
   ): Promise<UserProfileDto> {
     return this.usersService.update(req.user.id, updateUserDto);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Put('password')
   updatePassword(
     @Request() req,
-    @Body(ValidationPipe) updatePasswordDto: UpdatePasswordDto,
+    @Body() updatePasswordDto: UpdatePasswordDto,
   ): Promise<void> {
     return this.usersService.updatePassword(req.user.id, updatePasswordDto);
   }
 
-  @UseGuards(JwtAuthGuard)
   @Put('financial-goals')
   updateFinancialGoals(
     @Request() req,
     @Body() financialGoals: any,
   ): Promise<UserProfileDto> {
     return this.usersService.updateFinancialGoals(req.user.id, financialGoals);
+  }
+
+  @Get('preferences')
+  getPreferences(@Request() req) {
+    return this.usersService.getPreferences(req.user.id);
+  }
+
+  @Put('preferences')
+  updatePreferences(@Request() req, @Body() dto: UpdatePreferencesDto) {
+    return this.usersService.updatePreferences(req.user.id, dto);
+  }
+
+  @Delete('account')
+  @HttpCode(204)
+  deleteAccount(@Request() req, @Body() dto: DeleteAccountDto): Promise<void> {
+    return this.usersService.deleteAccount(req.user.id, dto);
   }
 }
