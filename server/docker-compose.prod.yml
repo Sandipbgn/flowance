@@ -21,7 +21,7 @@ services:
     container_name: flowance-server
     restart: unless-stopped
     ports:
-      - "${BIND:-0.0.0.0}:3200:3000"
+      - "${BIND:-127.0.0.1}:3200:3000"
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -32,6 +32,8 @@ services:
       DB_NAME: flowance
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
     depends_on:
       db:
         condition: service_healthy

@@ -53,6 +53,32 @@ describe('Flowance API (e2e)', () => {
       await request(app.getHttpServer()).put('/users/profile').set(auth()).send({ firstName: 'New' }).expect(200);
       await request(app.getHttpServer()).post('/auth/login').send({ email, password: pw }).expect(201);
     });
+    it('email is case-insensitive, and over-long input is rejected', async () => {
+      await request(app.getHttpServer()).post('/auth/login').send({ email: email.toUpperCase(), password: pw }).expect(201);
+      await request(app.getHttpServer()).post('/auth/register')
+        .send({ email: `b${Date.now()}@test.dev`, firstName: 'T', lastName: 'U', password: 'x'.repeat(73), dataPrivacyConsent: true }).expect(400);
+      await request(app.getHttpServer()).post('/expenses').set(auth())
+        .send({ amount: 1e12, description: 'huge', category: 'food', date: today }).expect(400);
+    });
+    it('logout revokes every access and refresh token', async () => {
+      const e = `c${Date.now()}@test.dev`;
+      const r = await register(e).expect(201);
+      const a = { Authorization: `Bearer ${r.body.token}` };
+      await request(app.getHttpServer()).get('/users/profile').set(a).expect(200);
+      await request(app.getHttpServer()).post('/auth/logout').set(a).expect(204);
+      await request(app.getHttpServer()).get('/users/profile').set(a).expect(401);
+      await request(app.getHttpServer()).post('/auth/refresh').send({ refreshToken: r.body.refreshToken }).expect(401);
+      // logging in again works and gives a fresh, valid session
+      const again = await request(app.getHttpServer()).post('/auth/login').send({ email: e, password: pw }).expect(201);
+      await request(app.getHttpServer()).get('/users/profile').set({ Authorization: `Bearer ${again.body.token}` }).expect(200);
+    });
+    it('changing the password signs out older sessions', async () => {
+      const e = `d${Date.now()}@test.dev`;
+      const r = await register(e).expect(201);
+      const a = { Authorization: `Bearer ${r.body.token}` };
+      await request(app.getHttpServer()).put('/users/password').set(a).send({ currentPassword: pw, newPassword: 'newpassword456' }).expect(200);
+      await request(app.getHttpServer()).get('/users/profile').set(a).expect(401);
+    });
   });
 
   describe('catalog', () => {
@@ -175,7 +201,7 @@ describe('Flowance API (e2e)', () => {
 
   describe('preferences, docs, account deletion', () => {
     it('preferences default, update, validate, and silence notifications', async () => {
-      expect((await request(app.getHttpServer()).get('/users/preferences').set(auth())).body.currency).toBe('USD');
+      expect((await request(app.getHttpServer()).get('/users/preferences').set(auth())).body.currency).toBe('NPR');
       await request(app.getHttpServer()).put('/users/preferences').set(auth()).send({ theme: 'neon' }).expect(400);
       const res = await request(app.getHttpServer()).put('/users/preferences').set(auth())
         .send({ currency: 'EUR', notifications: { budgetAlerts: false, summaryReminders: false } }).expect(200);

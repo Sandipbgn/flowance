@@ -2,9 +2,13 @@ import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/co
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { LoginDto, RegisterDto, AuthResponseDto } from './dto/auth.dto';
 import { environment } from '../../config/environment.config';
+
+// Compared against when the email is unknown, so "no such user" costs the same time as "wrong password".
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', environment.bcryptRounds);
 
 @Injectable()
 export class AuthService {
@@ -15,62 +19,69 @@ export class AuthService {
   ) {}
 
   async register(registerDto: RegisterDto): Promise<AuthResponseDto> {
-    // Check if user with email already exists
     const existingUser = await this.userRepository.findOne({
       where: { email: registerDto.email },
     });
-
     if (existingUser) {
       throw new ConflictException('User with this email already exists');
     }
 
-    // Create new user
     const user = this.userRepository.create({
       ...registerDto,
-      financialGoals: {}, // Initialize empty financial goals
+      financialGoals: {},
     });
-    
     await this.userRepository.save(user);
 
     return this.toResponse(user);
   }
 
   async login(loginDto: LoginDto): Promise<AuthResponseDto> {
-    // Find user by email
     const user = await this.userRepository.findOne({
       where: { email: loginDto.email },
     });
 
     if (!user) {
+      await bcrypt.compare(loginDto.password, DUMMY_HASH);
       throw new UnauthorizedException('Invalid credentials');
     }
-
-    // Validate password
-    const isPasswordValid = await user.validatePassword(loginDto.password);
-    if (!isPasswordValid) {
+    if (!(await user.validatePassword(loginDto.password)) || !user.isActive) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
     return this.toResponse(user);
   }
 
-  // ponytail: stateless refresh token (no revocation list / rotation); add a stored hash if logout-everywhere is needed.
+  /** The refresh token carries the user's tokenVersion; logout or a password change bumps it and kills every session. */
   async refresh(refreshToken: string): Promise<AuthResponseDto> {
-    let sub: string;
+    let payload: { sub: string; tv?: number };
     try {
-      ({ sub } = this.jwtService.verify(refreshToken, { secret: environment.jwtRefreshSecret }));
+      payload = this.jwtService.verify(refreshToken, { secret: environment.jwtRefreshSecret });
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
-    const user = await this.userRepository.findOne({ where: { id: sub } });
-    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    const user = await this.userRepository.findOne({ where: { id: payload.sub } });
+    if (!user || !user.isActive || (payload.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
     return this.toResponse(user);
   }
 
+  /** Signs the user out everywhere: every access and refresh token issued so far stops working. */
+  async logout(userId: string): Promise<void> {
+    await this.userRepository.increment({ id: userId }, 'tokenVersion', 1);
+  }
+
   private toResponse(user: User): AuthResponseDto {
+    const tv = user.tokenVersion ?? 0;
     return {
-      token: this.generateToken(user),
-      refreshToken: this.generateRefreshToken(user),
+      token: this.jwtService.sign(
+        { sub: user.id, email: user.email, tv },
+        { secret: environment.jwtSecret, expiresIn: environment.jwtExpiresIn },
+      ),
+      refreshToken: this.jwtService.sign(
+        { sub: user.id, tv },
+        { secret: environment.jwtRefreshSecret, expiresIn: environment.jwtRefreshExpiresIn },
+      ),
       user: {
         id: user.id,
         email: user.email,
@@ -79,24 +90,5 @@ export class AuthService {
         isEmailVerified: user.isEmailVerified,
       },
     };
-  }
-
-  private generateRefreshToken(user: User): string {
-    return this.jwtService.sign(
-      { sub: user.id },
-      { secret: environment.jwtRefreshSecret, expiresIn: environment.jwtRefreshExpiresIn },
-    );
-  }
-
-  private generateToken(user: User): string {
-    const payload = {
-      sub: user.id,
-      email: user.email,
-    };
-
-    return this.jwtService.sign(payload, {
-      secret: environment.jwtSecret,
-      expiresIn: environment.jwtExpiresIn,
-    });
   }
 }

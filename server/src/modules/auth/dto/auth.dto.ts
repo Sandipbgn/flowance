@@ -1,28 +1,36 @@
-import { IsEmail, IsNotEmpty, MinLength, IsBoolean, IsString } from 'class-validator';
+import { IsEmail, IsNotEmpty, MinLength, MaxLength, IsBoolean, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+const normalizeEmail = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toLowerCase() : value;
 
 export class LoginDto {
+  @Transform(normalizeEmail)
   @IsEmail()
-  @IsNotEmpty()
+  @MaxLength(254)
   email: string;
 
-  @IsNotEmpty()
+  @IsString()
   @MinLength(8)
+  @MaxLength(72) // bcrypt ignores everything past 72 bytes
   password: string;
 }
 
 export class RegisterDto {
+  @Transform(normalizeEmail)
   @IsEmail()
-  @IsNotEmpty()
+  @MaxLength(254)
   email: string;
 
-  @IsNotEmpty()
+  @IsString() @IsNotEmpty() @MaxLength(100)
   firstName: string;
 
-  @IsNotEmpty()
+  @IsString() @IsNotEmpty() @MaxLength(100)
   lastName: string;
 
-  @IsNotEmpty()
+  @IsString()
   @MinLength(8)
+  @MaxLength(72) // bcrypt ignores everything past 72 bytes
   password: string;
 
   @IsBoolean()
@@ -30,7 +38,7 @@ export class RegisterDto {
 }
 
 export class RefreshDto {
-  @IsString() @IsNotEmpty() refreshToken: string;
+  @IsString() @IsNotEmpty() @MaxLength(2048) refreshToken: string;
 }
 
 export class AuthResponseDto {

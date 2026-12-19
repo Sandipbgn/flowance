@@ -65,9 +65,14 @@ export class User {
   updatedAt: Date;
 
   /** Hashed on insert only; password changes hash explicitly (a BeforeUpdate hook re-hashed the hash on every save). */
+  /** Bumped on logout / password change: older tokens stop working. */
+  @Exclude()
+  @Column({ type: 'int', default: 0 })
+  tokenVersion: number;
+
   @BeforeInsert()
   async hashPassword() {
-    this.password = await bcrypt.hash(this.password, 10);
+    this.password = await bcrypt.hash(this.password, 12);
   }
 
   async validatePassword(password: string): Promise<boolean> {

@@ -1,31 +1,38 @@
-import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, MinLength, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 
 export class UpdateUserDto {
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   firstName?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   lastName?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsEmail()
+  @MaxLength(254)
   email?: string;
   
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   profilePicture?: string;
 }
 
 export class UpdatePasswordDto {
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   currentPassword: string;
 
   @IsString()
   @MinLength(8)
+  @MaxLength(72)
   newPassword: string;
 }
 
@@ -44,6 +51,7 @@ export class UserProfileDto {
   
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   profilePicture?: string;
   
   isEmailVerified: boolean;

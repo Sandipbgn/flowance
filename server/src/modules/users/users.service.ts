@@ -82,7 +82,8 @@ export class UsersService {
     }
     
     // Update password
-    user.password = await bcrypt.hash(updatePasswordDto.newPassword, 10);
+    user.password = await bcrypt.hash(updatePasswordDto.newPassword, 12);
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1; // signs out every other session
     await this.userRepository.save(user);
   }
 

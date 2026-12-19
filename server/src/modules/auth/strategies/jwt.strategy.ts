@@ -23,7 +23,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const { sub: id } = payload;
     
     const user = await this.userRepository.findOne({ where: { id } });
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || (payload.tv ?? 0) !== (user.tokenVersion ?? 0)) {
       throw new UnauthorizedException('User not found or inactive');
     }
     

@@ -1,4 +1,4 @@
-import { IsDate, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsDate, IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Between, FindOptionsWhere, ILike, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 
@@ -8,7 +8,7 @@ export class TransactionFilterDto {
   @IsOptional() @Type(() => Date) @IsDate() endDate?: Date;
   @IsOptional() @IsNumber() minAmount?: number;
   @IsOptional() @IsNumber() maxAmount?: number;
-  @IsOptional() @IsString() searchTerm?: string;
+  @IsOptional() @IsString() @MaxLength(100) searchTerm?: string;
 }
 
 /** Where-clause shared by income and expense listings; always scoped to the user. */
