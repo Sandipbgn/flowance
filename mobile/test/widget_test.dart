@@ -1,20 +1,26 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/app.dart';
+import 'package:flowance/core/services/api_client.dart';
+import 'package:flowance/core/services/auth_service.dart';
+import 'package:flowance/core/services/finance_api.dart';
+import 'package:flowance/core/services/preferences_service.dart';
 
 void main() {
-  testWidgets('App launches smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const FlowanceApp());
-
-    // Verify that the app launches without errors
+  testWidgets('App launches to the splash screen', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final auth = AuthService();
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthService>.value(value: auth),
+        ChangeNotifierProvider(
+            create: (_) => PreferencesService(FinanceApi(ApiClient(auth)))),
+      ],
+      child: const FlowanceApp(),
+    ));
     expect(find.byType(MaterialApp), findsOneWidget);
+    await tester.pump();
   });
 }

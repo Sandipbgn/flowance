@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import '../../core/services/preferences_service.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/services/saving_goal_service.dart';
+import '../../core/repositories/saving_goal_repository.dart';
+import '../../models/saving_goal_model.dart';
 
 class CreateSavingGoalScreen extends StatefulWidget {
-  const CreateSavingGoalScreen({super.key});
+  /// When set, the screen edits that goal instead of creating a new one.
+  final String? goalId;
+  const CreateSavingGoalScreen({super.key, this.goalId});
 
   @override
   _CreateSavingGoalScreenState createState() => _CreateSavingGoalScreenState();
@@ -26,6 +30,38 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
   String? _errorMessage;
 
   final dateFormatter = DateFormat('MMM dd, yyyy');
+
+  SavingGoal? _existing;
+  bool get _isEditing => widget.goalId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isEditing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadExisting());
+    }
+  }
+
+  Future<void> _loadExisting() async {
+    setState(() => _isLoading = true);
+    final repo = Provider.of<SavingGoalRepository>(context, listen: false);
+    final goal = await repo.getSavingGoalById(widget.goalId!);
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      if (goal == null) {
+        _errorMessage = 'Saving goal not found';
+        return;
+      }
+      _existing = goal;
+      _nameController.text = goal.name;
+      _descriptionController.text = goal.description ?? '';
+      _targetAmountController.text = goal.targetAmount.toString();
+      _selectedDate = goal.targetDate;
+      _selectedIcon = goal.iconName ?? 'savings';
+      _initialAmount = goal.currentAmount;
+    });
+  }
 
   final _iconOptions = [
     {'name': 'savings', 'icon': Icons.savings, 'label': 'General Savings'},
@@ -53,7 +89,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime.now(),
+      firstDate: _selectedDate.isBefore(DateTime.now()) ? _selectedDate : DateTime.now(),
       lastDate: DateTime.now().add(
         const Duration(days: 365 * 10),
       ), // 10 years into the future
@@ -74,19 +110,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
     });
 
     try {
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final savingGoalService = Provider.of<SavingGoalService>(
-        context,
-        listen: false,
-      );
-
-      if (authService.token == null) {
-        setState(() {
-          _errorMessage = 'You must be logged in to create a goal';
-          _isLoading = false;
-        });
-        return;
-      }
+      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
 
       final name = _nameController.text.trim();
       final description = _descriptionController.text.trim().isEmpty
@@ -94,14 +118,38 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
           : _descriptionController.text.trim();
       final targetAmount = double.parse(_targetAmountController.text);
 
-      final newGoal = await savingGoalService.createSavingGoal(
-        token: authService.token!,
-        name: name,
-        targetAmount: targetAmount,
-        targetDate: _selectedDate,
-        initialAmount: _initialAmount,
-        iconName: _selectedIcon,
-        description: description,
+      if (_isEditing) {
+        final existing = _existing;
+        if (existing == null) return;
+        final updated = await savingGoalRepo.updateSavingGoal(existing.copyWith(
+          name: name,
+          description: description,
+          targetAmount: targetAmount,
+          targetDate: _selectedDate,
+          iconName: _selectedIcon,
+          updatedAt: DateTime.now(),
+        ));
+        if (!mounted) return;
+        if (updated != null) {
+          Navigator.pop(context, updated);
+        } else {
+          setState(() => _errorMessage = 'Failed to update saving goal');
+        }
+        return;
+      }
+
+      final newGoal = await savingGoalRepo.createSavingGoal(
+        SavingGoal(
+          id: '',
+          name: name,
+          targetAmount: targetAmount,
+          currentAmount: _initialAmount,
+          targetDate: _selectedDate,
+          iconName: _selectedIcon,
+          description: description,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
       );
 
       if (newGoal != null) {
@@ -126,7 +174,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Saving Goal')),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit Saving Goal' : 'Create Saving Goal')),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
@@ -182,7 +230,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
                       ),
                       decoration: const InputDecoration(
                         labelText: 'Target Amount',
-                        prefixIcon: Icon(Icons.attach_money),
+                        prefixIcon: Icon(Icons.payments_outlined),
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
@@ -198,11 +246,12 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
 
                     const SizedBox(height: 16),
 
-                    // Initial amount
+                    // Initial amount (funds on an existing goal are changed via contribute/withdraw)
+                    if (!_isEditing)
                     ListTile(
                       title: const Text('Initial Amount'),
                       subtitle: Text(
-                        'Start with \$${_initialAmount.toStringAsFixed(2)}',
+                        'Start with ${context.read<PreferencesService>().formatMoney(_initialAmount)}',
                         style: TextStyle(
                           color:
                               _initialAmount > 0 ? Colors.green : Colors.grey,
@@ -212,7 +261,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
                       onTap: () => _showInitialAmountDialog(),
                     ),
 
-                    const SizedBox(height: 8),
+                    if (!_isEditing) const SizedBox(height: 8),
 
                     // Target date
                     ListTile(
@@ -293,8 +342,8 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
                         style: ElevatedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
                         ),
-                        child: const Text(
-                          'Create Goal',
+                        child: Text(
+                          _isEditing ? 'Save Changes' : 'Create Goal',
                           style: TextStyle(fontSize: 16),
                         ),
                       ),
@@ -325,7 +374,7 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
               ),
               decoration: const InputDecoration(
                 labelText: 'Amount',
-                prefixIcon: Icon(Icons.attach_money),
+                prefixIcon: Icon(Icons.payments_outlined),
               ),
               autofocus: true,
             ),

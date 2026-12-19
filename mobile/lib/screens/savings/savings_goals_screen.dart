@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../core/services/preferences_service.dart';
 import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
+import '../../core/routes/app_router.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/services/saving_goal_service.dart';
+import '../../core/repositories/saving_goal_repository.dart';
 import '../../models/saving_goal_model.dart';
 import '../../widgets/budget_progress_indicator.dart';
 
@@ -21,10 +21,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen>
   bool _isLoading = false;
   String? _errorMessage;
 
-  final currencyFormatter = NumberFormat.currency(
-    locale: 'en_US',
-    symbol: '\$',
-  );
+  PreferencesService get _prefs => context.read<PreferencesService>();
 
   @override
   void initState() {
@@ -46,23 +43,8 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen>
     });
 
     try {
-      final authService = Provider.of<AuthService>(context, listen: false);
-
-      if (authService.token == null) {
-        setState(() {
-          _errorMessage = 'You must be logged in to view saving goals';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      final savingGoalService = Provider.of<SavingGoalService>(
-        context,
-        listen: false,
-      );
-      final goals = await savingGoalService.getSavingGoals(
-        token: authService.token!,
-      );
+      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
+      final goals = await savingGoalRepo.getSavingGoals();
 
       setState(() {
         _allGoals = goals;
@@ -89,12 +71,17 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen>
   }
 
   void _navigateToGoalDetails(String goalId) {
-    context.pushNamed('savingGoalDetails', pathParameters: {'goalId': goalId});
+    Navigator.of(context)
+        .pushNamed('${AppRoutes.savings}/$goalId')
+        .then((_) {
+      if (mounted) _loadSavingGoals();
+    });
   }
 
   void _navigateToCreateGoal() async {
-    final result = await context.pushNamed('createSavingGoal');
-    if (result != null) {
+    final result =
+        await Navigator.of(context).pushNamed(AppRoutes.createSavingGoal);
+    if (result != null && mounted) {
       _loadSavingGoals();
     }
   }
@@ -237,7 +224,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${currencyFormatter.format(goal.currentAmount)} / ${currencyFormatter.format(goal.targetAmount)}',
+                          '${_prefs.formatMoney(goal.currentAmount)} / ${_prefs.formatMoney(goal.targetAmount)}',
                           style: TextStyle(
                             fontSize: 14,
                             color: Colors.grey[700],

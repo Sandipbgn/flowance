@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 // Screens
 import '../../screens/splash_screen.dart';
@@ -15,137 +14,78 @@ import '../../screens/profile/profile_screen.dart';
 import '../../screens/savings/savings_goals_screen.dart';
 import '../../screens/savings/create_saving_goal_screen.dart';
 import '../../screens/savings/saving_goal_details_screen.dart';
+import '../../screens/income/income_list_screen.dart';
+import '../../screens/income/add_income_screen.dart';
+import '../../screens/catalog/manage_catalog_screen.dart';
+import '../../screens/notifications/notifications_screen.dart';
+import '../../screens/profile/preferences_screen.dart';
 
 class AppRouter {
-  static final GoRouter router = GoRouter(
-    initialLocation: '/splash',
-    routes: [
-      GoRoute(
-        path: '/splash',
-        name: 'splash',
-        builder: (context, state) => const SplashScreen(),
-      ),
-      GoRoute(
-        path: '/login',
-        name: 'login',
-        builder: (context, state) => const LoginScreen(),
-      ),
-      GoRoute(
-        path: '/register',
-        name: 'register',
-        builder: (context, state) => const RegisterScreen(),
-      ),
-      GoRoute(
-        path: '/home',
-        name: 'home',
-        builder: (context, state) => const HomeScreen(),
-      ),
-      GoRoute(
-        path: '/budget',
-        name: 'budget',
-        builder: (context, state) => const BudgetOverviewScreen(),
-        routes: [
-          GoRoute(
-            path: 'create',
-            name: 'createBudget',
-            builder: (context, state) {
-              final Map<String, dynamic>? extra =
-                  state.extra as Map<String, dynamic>?;
-              final String? budgetId = extra?['budgetId'];
-              return CreateBudgetScreen(budgetId: budgetId);
-            },
-          ),
-        ],
-      ),
-      GoRoute(
-        path: '/expenses',
-        name: 'expenses',
-        builder: (context, state) => const ExpenseListScreen(),
-        routes: [
-          GoRoute(
-            path: 'add',
-            name: 'addExpense',
-            builder: (context, state) {
-              final Map<String, dynamic>? extra =
-                  state.extra as Map<String, dynamic>?;
-              final String? expenseId = extra?['expenseId'];
-              return AddExpenseScreen(expenseId: expenseId);
-            },
-          ),
-        ],
-      ),
-      GoRoute(
-        path: '/insights',
-        name: 'insights',
-        builder: (context, state) => const InsightsScreen(),
-      ),
-      GoRoute(
-        path: '/profile',
-        name: 'profile',
-        builder: (context, state) => const ProfileScreen(),
-      ),
-      GoRoute(
-        path: '/savings',
-        name: 'savings',
-        builder: (context, state) => const SavingsGoalsScreen(),
-        routes: [
-          GoRoute(
-            path: 'create',
-            name: 'createSavingGoal',
-            builder: (context, state) => const CreateSavingGoalScreen(),
-          ),
-          GoRoute(
-            path: ':goalId',
-            name: 'savingGoalDetails',
-            builder: (context, state) {
-              final goalId = state.pathParameters['goalId'] ?? '';
-              return SavingGoalDetailsScreen(goalId: goalId);
-            },
-          ),
-        ],
-      ),
-    ],
-    errorBuilder: (context, state) =>
-        const Scaffold(body: Center(child: Text('Page not found!'))),
-  );
-
-  // Add onGenerateRoute method for MaterialApp router
+  // Used by MaterialApp.onGenerateRoute: every Navigator.pushNamed in the app lands here.
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
-    final name = settings.name;
+    final name = settings.name ?? '';
+    final args = settings.arguments;
+    Route<dynamic> page(Widget w) => MaterialPageRoute(builder: (_) => w, settings: settings);
 
-    // Define routes
+    // Parameterised routes: /savings/<goalId> and /savings/<goalId>/edit
+    final goal = RegExp(r'^/savings/([^/]+)(/edit)?$').firstMatch(name);
+    if (goal != null && goal.group(1) != 'create') {
+      final id = goal.group(1)!;
+      return page(goal.group(2) != null
+          ? CreateSavingGoalScreen(goalId: id)
+          : SavingGoalDetailsScreen(goalId: id));
+    }
+
     switch (name) {
       case AppRoutes.splash:
-        return MaterialPageRoute(builder: (_) => const SplashScreen());
+        return page(const SplashScreen());
       case AppRoutes.login:
-        return MaterialPageRoute(builder: (_) => const LoginScreen());
+        return page(const LoginScreen());
       case AppRoutes.register:
-        return MaterialPageRoute(builder: (_) => const RegisterScreen());
+        return page(const RegisterScreen());
       case AppRoutes.home:
-        return MaterialPageRoute(builder: (_) => const HomeScreen());
+        return page(const HomeScreen());
       case AppRoutes.budget:
-        return MaterialPageRoute(builder: (_) => const BudgetOverviewScreen());
+        return page(const BudgetOverviewScreen());
       case AppRoutes.createBudget:
-        return MaterialPageRoute(builder: (_) => const CreateBudgetScreen());
+        // arguments: optional Map with 'budgetId' (edit) — the screen also reads the map itself
+        return page(CreateBudgetScreen(
+            budgetId: args is Map ? args['budgetId'] as String? : null));
       case AppRoutes.expenses:
-        return MaterialPageRoute(builder: (_) => const ExpenseListScreen());
+        return page(const ExpenseListScreen());
       case AppRoutes.addExpense:
-        return MaterialPageRoute(builder: (_) => const AddExpenseScreen());
+        return page(const AddExpenseScreen());
+      case AppRoutes.editExpense:
+        // arguments: expense id (String) or {'expenseId': ...}
+        return page(AddExpenseScreen(
+            expenseId: args is String
+                ? args
+                : (args is Map ? args['expenseId'] as String? : null)));
       case AppRoutes.insights:
-        return MaterialPageRoute(builder: (_) => const InsightsScreen());
+        return page(const InsightsScreen());
       case AppRoutes.profile:
-        return MaterialPageRoute(builder: (_) => const ProfileScreen());
+        return page(const ProfileScreen());
       case AppRoutes.savings:
-        return MaterialPageRoute(builder: (_) => const SavingsGoalsScreen());
+        return page(const SavingsGoalsScreen());
       case AppRoutes.createSavingGoal:
-        return MaterialPageRoute(
-            builder: (_) => const CreateSavingGoalScreen());
+        return page(const CreateSavingGoalScreen());
+      case AppRoutes.income:
+        return page(const IncomeListScreen());
+      case AppRoutes.addIncome:
+        // arguments: optional income JSON map to edit
+        return page(AddIncomeScreen(
+            income: args is Map<String, dynamic> ? args : null));
+      case AppRoutes.manageCatalog:
+        return page(const ManageCatalogScreen());
+      case AppRoutes.notifications:
+        return page(const NotificationsScreen());
+      case AppRoutes.preferences:
+        return page(const PreferencesScreen());
       default:
-        return MaterialPageRoute(
-          builder: (_) => const Scaffold(
-            body: Center(child: Text('Route not found')),
-          ),
-        );
+        return page(Scaffold(
+          appBar: AppBar(title: const Text('Page not found')),
+          body: Center(child: Text('No page for "$name"')),
+        ));
     }
   }
 }
@@ -165,6 +105,13 @@ class AppRoutes {
   static const String editExpense = '/expenses/edit'; // Added missing route
   static const String insights = '/insights';
   static const String profile = '/profile';
+
+  // Server-backed features
+  static const String income = '/income';
+  static const String addIncome = '/income/add';
+  static const String manageCatalog = '/catalog';
+  static const String notifications = '/notifications';
+  static const String preferences = '/profile/preferences';
 
   // Savings routes
   static const String savings = '/savings';

@@ -12,6 +12,7 @@ class AuthService extends ChangeNotifier {
 
   User? _currentUser;
   String? _token;
+  String? _refreshToken;
   bool _isLoading = false;
 
   User? get currentUser => _currentUser;
@@ -34,6 +35,7 @@ class AuthService extends ChangeNotifier {
 
       if (token != null && userJson != null) {
         _token = token;
+        _refreshToken = prefs.getString('refreshToken');
         _currentUser = User.fromJson(json.decode(userJson));
       }
     } catch (e) {
@@ -49,9 +51,13 @@ class AuthService extends ChangeNotifier {
 
     if (_token != null && _currentUser != null) {
       await prefs.setString('token', _token!);
+      if (_refreshToken != null) {
+        await prefs.setString('refreshToken', _refreshToken!);
+      }
       await prefs.setString('user', json.encode(_currentUser!.toJson()));
     } else {
       await prefs.remove('token');
+      await prefs.remove('refreshToken');
       await prefs.remove('user');
     }
   }
@@ -86,6 +92,7 @@ class AuthService extends ChangeNotifier {
         try {
           final data = json.decode(response.body);
           _token = data['token'];
+          _refreshToken = data['refreshToken'];
           _currentUser = User.fromJson(data['user']);
           await _saveUserToStorage();
           return {'success': true};
@@ -153,6 +160,7 @@ class AuthService extends ChangeNotifier {
         try {
           final data = json.decode(response.body);
           _token = data['token'];
+          _refreshToken = data['refreshToken'];
           _currentUser = User.fromJson(data['user']);
 
           // TODO: Remove this bypass once email verification is properly implemented
@@ -209,6 +217,7 @@ class AuthService extends ChangeNotifier {
 
     try {
       _token = null;
+      _refreshToken = null;
       _currentUser = null;
       await _saveUserToStorage();
     } catch (e) {
@@ -344,6 +353,56 @@ class AuthService extends ChangeNotifier {
     } catch (e) {
       _logger.severe('Error checking auth status', e);
       return false;
+    }
+  }
+
+  /// Exchanges the stored refresh token for a new access token.
+  /// Returns false (and logs the user out) if the refresh token is no longer valid.
+  Future<bool> refreshSession() async {
+    final refresh = _refreshToken;
+    if (refresh == null) return false;
+    try {
+      final response = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.refreshToken}'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'refreshToken': refresh}),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final data = json.decode(response.body);
+        _token = data['token'];
+        _refreshToken = data['refreshToken'] ?? refresh;
+        await _saveUserToStorage();
+        notifyListeners();
+        return true;
+      }
+      if (response.statusCode == 401) await logout();
+      return false;
+    } catch (e) {
+      _logger.warning('Token refresh failed (offline?)', e);
+      return false; // keep the session; the user may just be offline
+    }
+  }
+
+  /// Permanently deletes the account on the server, then clears local session data.
+  Future<Map<String, dynamic>> deleteAccount(String password) async {
+    if (_token == null) return {'success': false, 'error': 'Not signed in'};
+    try {
+      final response = await http.delete(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.deleteAccount}'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $_token',
+        },
+        body: json.encode({'password': password}),
+      );
+      if (response.statusCode == 204) {
+        await logout();
+        return {'success': true};
+      }
+      final err = json.decode(response.body);
+      return {'success': false, 'error': err['message'] ?? 'Could not delete account'};
+    } catch (e) {
+      return {'success': false, 'error': 'Network error: $e'};
     }
   }
 

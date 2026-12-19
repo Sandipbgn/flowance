@@ -3,9 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/routes/app_router.dart';
-import '../../core/services/auth_service.dart';
-import '../../core/services/budget_service.dart';
-import '../../core/services/expense_service.dart';
+import '../../core/services/preferences_service.dart';
+import '../../core/repositories/budget_repository.dart';
+import '../../core/repositories/expense_repository.dart';
 import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
 
@@ -17,9 +17,6 @@ class BudgetOverviewScreen extends StatefulWidget {
 }
 
 class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
-  final currencyFormatter =
-      NumberFormat.currency(locale: 'en_US', symbol: '\$');
-
   bool _isLoading = false;
   String? _errorMessage;
   List<Budget> _budgets = [];
@@ -40,22 +37,14 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
     });
 
     try {
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final budgetService = Provider.of<BudgetService>(context, listen: false);
-      final expenseService =
-          Provider.of<ExpenseService>(context, listen: false);
+      final budgetRepo = Provider.of<BudgetRepository>(context, listen: false);
+      final expenseRepo =
+          Provider.of<ExpenseRepository>(context, listen: false);
 
-      if (authService.token == null) {
-        setState(() {
-          _errorMessage = 'You must be logged in to view budget information';
-          _isLoading = false;
-        });
-        return;
-      }
+      // No auth required for viewing budgets locally; using local repository
 
       // Load budgets
-      final budgets = await budgetService.getBudgets(
-        token: authService.token!,
+      final budgets = await budgetRepo.getBudgets(
         month: _selectedMonth,
         year: _selectedYear,
       );
@@ -65,11 +54,11 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
       final lastDay =
           DateTime(_selectedYear, _selectedMonth + 1, 0); // Last day of month
 
-      final expenses = await expenseService.getExpenses(
-        token: authService.token!,
+      final expenses = await expenseRepo.getExpenses(
         startDate: firstDay,
         endDate: lastDay,
       );
+      if (!mounted) return;
 
       // Calculate total spending by category
       final expensesByCategory = <ExpenseCategory, double>{};
@@ -83,13 +72,16 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
         _expensesByCategory = expensesByCategory;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Failed to load budget information: $e';
       });
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -155,32 +147,33 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
     }
   }
 
-  List<Widget> _buildCategoryCards() {
+  List<Widget> _buildCategoryCards(PreferencesService prefs) {
     final List<Widget> cards = [];
 
     // Add cards for categories with budgets first
     for (final budget in _budgets) {
-      cards.add(_buildCategoryCard(budget.category));
+      cards.add(_buildCategoryCard(budget.category, prefs));
     }
 
     // Add cards for categories with expenses but no budget
     for (final category in _expensesByCategory.keys) {
       if (!_budgets.any((b) => b.category == category)) {
-        cards.add(_buildCategoryCard(category));
+        cards.add(_buildCategoryCard(category, prefs));
       }
     }
 
     // If no budgets or expenses, show all categories
     if (cards.isEmpty) {
       for (final category in ExpenseCategory.values) {
-        cards.add(_buildCategoryCard(category));
+        cards.add(_buildCategoryCard(category, prefs));
       }
     }
 
     return cards;
   }
 
-  Widget _buildCategoryCard(ExpenseCategory category) {
+  Widget _buildCategoryCard(
+      ExpenseCategory category, PreferencesService prefs) {
     final budgetAmount = _getBudgetAmount(category);
     final spentAmount = _getSpentAmount(category);
     final percentage = _getPercentage(category);
@@ -245,7 +238,7 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
                       ),
                     ),
                     Text(
-                      currencyFormatter.format(spentAmount),
+                      prefs.formatMoney(spentAmount),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -261,7 +254,7 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
                       ),
                     ),
                     Text(
-                      currencyFormatter.format(budgetAmount),
+                      prefs.formatMoney(budgetAmount),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -283,7 +276,7 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
                       ),
                     ),
                     Text(
-                      currencyFormatter.format(remaining),
+                      prefs.formatMoney(remaining),
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: remaining < 0 ? Colors.red : Colors.green,
@@ -320,6 +313,8 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = context.watch<PreferencesService>();
+
     return Scaffold(
       body: Column(
         children: [
@@ -359,7 +354,7 @@ class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
                     : RefreshIndicator(
                         onRefresh: _loadBudgets,
                         child: ListView(
-                          children: _buildCategoryCards(),
+                          children: _buildCategoryCards(prefs),
                         ),
                       ),
           ),

@@ -20,6 +20,12 @@ class Expense {
   final ExpenseCategory category;
   final DateTime date;
   final String? tags;
+  final String? paymentMethod;
+  final String? note;
+
+  /// Name of a user-created (server-side) category. When set, [category] is
+  /// [ExpenseCategory.other] and this is what gets synced.
+  final String? customCategory;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -30,22 +36,37 @@ class Expense {
     required this.category,
     required this.date,
     this.tags,
+    this.paymentMethod,
+    this.note,
+    this.customCategory,
     required this.createdAt,
     required this.updatedAt,
   });
 
+  /// Category as stored/synced: custom name if any, else the enum name.
+  String get categoryKey => customCategory ?? category.name;
+
+  /// Maps a stored category string to (enum, customName).
+  static (ExpenseCategory, String?) parseCategory(String? raw) {
+    for (final e in ExpenseCategory.values) {
+      if (e.name == raw) return (e, null);
+    }
+    return (ExpenseCategory.other, (raw == null || raw.isEmpty) ? null : raw);
+  }
+
   // Factory constructor to create an Expense from json data
   factory Expense.fromJson(Map<String, dynamic> json) {
+    final (cat, custom) = parseCategory(json['category'] as String?);
     return Expense(
       id: json['id'],
       amount: double.parse(json['amount'].toString()),
       description: json['description'],
-      category: ExpenseCategory.values.firstWhere(
-        (e) => e.toString().split('.').last == json['category'],
-        orElse: () => ExpenseCategory.other,
-      ),
+      category: cat,
+      customCategory: custom,
       date: DateTime.parse(json['date']),
       tags: json['tags'],
+      paymentMethod: json['paymentMethod'],
+      note: json['note'],
       createdAt: DateTime.parse(json['createdAt']),
       updatedAt: DateTime.parse(json['updatedAt']),
     );
@@ -57,9 +78,11 @@ class Expense {
       'id': id,
       'amount': amount,
       'description': description,
-      'category': category.toString().split('.').last,
+      'category': categoryKey,
       'date': date.toIso8601String().split('T').first,
       'tags': tags,
+      'paymentMethod': paymentMethod,
+      'note': note,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -73,6 +96,10 @@ class Expense {
     ExpenseCategory? category,
     DateTime? date,
     String? tags,
+    String? paymentMethod,
+    String? note,
+    String? customCategory,
+    bool clearCustomCategory = false,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -83,6 +110,10 @@ class Expense {
       category: category ?? this.category,
       date: date ?? this.date,
       tags: tags ?? this.tags,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      note: note ?? this.note,
+      customCategory:
+          clearCustomCategory ? null : (customCategory ?? this.customCategory),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

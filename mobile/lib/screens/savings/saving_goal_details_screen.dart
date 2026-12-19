@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../core/services/preferences_service.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:go_router/go_router.dart';
+import '../../core/routes/app_router.dart';
 import '../../models/saving_goal_model.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/services/saving_goal_service.dart';
+import '../../core/repositories/saving_goal_repository.dart';
 import '../../widgets/budget_progress_indicator.dart';
 
 class SavingGoalDetailsScreen extends StatefulWidget {
@@ -21,10 +22,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
   late Future<SavingGoal?> _goalFuture;
   final TextEditingController _contributionController = TextEditingController();
   final dateFormatter = DateFormat.yMMMMd();
-  final currencyFormatter = NumberFormat.currency(
-    locale: 'en_US',
-    symbol: '\$',
-  );
+  PreferencesService get _prefs => context.read<PreferencesService>();
   bool _isLoading = false;
 
   @override
@@ -40,16 +38,8 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
   }
 
   void _loadGoal() {
-    final authService = Provider.of<AuthService>(context, listen: false);
-    final savingGoalService = Provider.of<SavingGoalService>(
-      context,
-      listen: false,
-    );
-
-    _goalFuture = savingGoalService.getSavingGoalById(
-      token: authService.token!,
-      goalId: widget.goalId,
-    );
+    final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
+    _goalFuture = savingGoalRepo.getSavingGoalById(widget.goalId);
   }
 
   Future<void> _contributeFunds(SavingGoal goal) async {
@@ -72,17 +62,8 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
 
       setState(() => _isLoading = true);
 
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final savingGoalService = Provider.of<SavingGoalService>(
-        context,
-        listen: false,
-      );
-
-      await savingGoalService.contributeFunds(
-        token: authService.token!,
-        goalId: goal.id,
-        amount: amount,
-      );
+      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
+      await savingGoalRepo.contributeFunds(goal.id, amount);
 
       // Reset contribution field and reload goal
       _contributionController.clear();
@@ -92,7 +73,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Successfully added ${currencyFormatter.format(amount)}',
+            'Successfully added ${_prefs.formatMoney(amount)}',
           ),
         ),
       );
@@ -127,7 +108,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Cannot withdraw more than ${currencyFormatter.format(goal.currentAmount)}',
+              'Cannot withdraw more than ${_prefs.formatMoney(goal.currentAmount)}',
             ),
           ),
         );
@@ -136,17 +117,8 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
 
       setState(() => _isLoading = true);
 
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final savingGoalService = Provider.of<SavingGoalService>(
-        context,
-        listen: false,
-      );
-
-      await savingGoalService.withdrawFunds(
-        token: authService.token!,
-        goalId: goal.id,
-        amount: amount,
-      );
+      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
+      await savingGoalRepo.withdrawFunds(goal.id, amount);
 
       // Reset contribution field and reload goal
       _contributionController.clear();
@@ -156,7 +128,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Successfully withdrew ${currencyFormatter.format(amount)}',
+            'Successfully withdrew ${_prefs.formatMoney(amount)}',
           ),
         ),
       );
@@ -194,23 +166,15 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
     if (result == true) {
       try {
         setState(() => _isLoading = true);
-        final authService = Provider.of<AuthService>(context, listen: false);
-        final savingGoalService = Provider.of<SavingGoalService>(
-          context,
-          listen: false,
-        );
-
-        final success = await savingGoalService.deleteSavingGoal(
-          token: authService.token!,
-          goalId: goal.id,
-        );
+        final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
+        final success = await savingGoalRepo.deleteSavingGoal(goal.id);
 
         if (success) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Saving goal deleted successfully')),
           );
           if (mounted) {
-            context.pop(true); // Return true to indicate refresh is needed
+            Navigator.of(context).pop(true); // Return true to indicate refresh is needed
           }
         }
       } catch (e) {
@@ -243,7 +207,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
               ),
               decoration: const InputDecoration(
                 labelText: 'Amount',
-                prefixIcon: Icon(Icons.attach_money),
+                prefixIcon: Icon(Icons.payments_outlined),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -299,10 +263,11 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
                   onSelected: (value) {
                     if (value == 'edit') {
                       // Navigate to edit screen
-                      context.pushNamed(
-                        'editSavingGoal',
-                        pathParameters: {'goalId': widget.goalId},
-                      ).then((_) => _loadGoal());
+                      Navigator.of(context)
+                          .pushNamed(
+                            '${AppRoutes.savings}/${widget.goalId}/edit',
+                          )
+                          .then((_) => _loadGoal());
                     } else if (value == 'delete') {
                       _confirmDeleteGoal(snapshot.data!);
                     }
@@ -482,7 +447,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
                                 style: TextStyle(fontSize: 16),
                               ),
                               Text(
-                                currencyFormatter.format(goal.currentAmount),
+                                _prefs.formatMoney(goal.currentAmount),
                                 style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -499,7 +464,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
                                 style: TextStyle(fontSize: 16),
                               ),
                               Text(
-                                currencyFormatter.format(goal.targetAmount),
+                                _prefs.formatMoney(goal.targetAmount),
                                 style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -518,7 +483,7 @@ class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
                               Text(
                                 goal.isAchieved
                                     ? '\$0.00'
-                                    : currencyFormatter.format(
+                                    : _prefs.formatMoney(
                                         goal.targetAmount - goal.currentAmount,
                                       ),
                                 style: TextStyle(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../core/services/preferences_service.dart';
 
 class BudgetProgressIndicator extends StatelessWidget {
   final double spent;
@@ -19,10 +20,7 @@ class BudgetProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currencyFormatter = NumberFormat.currency(
-      locale: 'en_US',
-      symbol: '\$',
-    );
+    final prefs = context.watch<PreferencesService>();
     final percentage = budget > 0 ? (spent / budget) * 100 : 0;
     final remaining = budget - spent;
 
@@ -34,11 +32,11 @@ class BudgetProgressIndicator extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Spent: ${currencyFormatter.format(spent)}',
+                'Spent: ${prefs.formatMoney(spent)}',
                 style: TextStyle(fontSize: 12, color: Colors.grey[600]),
               ),
               Text(
-                'Budget: ${currencyFormatter.format(budget)}',
+                'Budget: ${prefs.formatMoney(budget)}',
                 style: TextStyle(fontSize: 12, color: Colors.grey[600]),
               ),
             ],
@@ -88,8 +86,8 @@ class BudgetProgressIndicator extends StatelessWidget {
               ),
               Text(
                 remaining >= 0
-                    ? 'Remaining: ${currencyFormatter.format(remaining)}'
-                    : 'Overspent: ${currencyFormatter.format(remaining.abs())}',
+                    ? 'Remaining: ${prefs.formatMoney(remaining)}'
+                    : 'Overspent: ${prefs.formatMoney(remaining.abs())}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,

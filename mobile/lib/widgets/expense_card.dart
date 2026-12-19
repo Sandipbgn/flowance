@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../core/constants/app_theme.dart';
+import '../core/services/preferences_service.dart';
 import '../models/expense_model.dart';
 import 'category/category_icon.dart';
 
@@ -17,13 +19,23 @@ class ExpenseCard extends StatelessWidget {
     this.showActions = true,
   });
 
+  String _capitalize(String value) {
+    if (value.isEmpty) return value;
+    return value
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
-    final currencyFormatter = NumberFormat.currency(
-      locale: 'en_US',
-      symbol: '\$',
-    );
-    final dateFormatter = DateFormat('MMM dd, yyyy');
+    final prefs = context.watch<PreferencesService>();
+    final displayCategory = _capitalize(expense.categoryKey);
+    final paymentMethod = expense.paymentMethod?.trim();
+    final hasPaymentMethod = paymentMethod != null && paymentMethod.isNotEmpty;
+    final tags = expense.tags?.trim();
+    final hasTags = tags != null && tags.isNotEmpty;
 
     return Dismissible(
       key: Key(expense.id),
@@ -53,8 +65,13 @@ class ExpenseCard extends StatelessWidget {
             padding: const EdgeInsets.all(16.0),
             child: Row(
               children: [
-                // Category icon
-                CategoryIcon(category: expense.category, size: 48),
+                // Category icon (use ExpenseCategory.other for custom categories)
+                CategoryIcon(
+                  category: expense.customCategory != null
+                      ? ExpenseCategory.other
+                      : expense.category,
+                  size: 48,
+                ),
                 const SizedBox(width: 16),
 
                 // Expense details
@@ -69,43 +86,96 @@ class ExpenseCard extends StatelessWidget {
                           fontSize: 16,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(
-                            Icons.calendar_today,
-                            size: 12,
-                            color: Colors.grey[600],
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            dateFormatter.format(expense.date),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
                             ),
-                          ),
-                          if (expense.tags != null) ...[
-                            const SizedBox(width: 8),
-                            Icon(Icons.tag, size: 12, color: Colors.grey[600]),
-                            const SizedBox(width: 4),
-                            Text(
-                              expense.tags!,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey[600],
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              displayCategory,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryColor,
                               ),
                             ),
-                          ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.calendar_today,
+                                size: 12,
+                                color: Colors.grey[600],
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                prefs.formatDate(expense.date),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (hasPaymentMethod)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                  size: 12,
+                                  color: Colors.grey[600],
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _capitalize(paymentMethod),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey[600],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (hasTags)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.tag,
+                                  size: 12,
+                                  color: Colors.grey[600],
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  tags,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey[600],
+                                  ),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
 
                 // Amount
                 Text(
-                  currencyFormatter.format(expense.amount),
+                  prefs.formatMoney(expense.amount),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 16,
@@ -120,9 +190,9 @@ class ExpenseCard extends StatelessWidget {
   }
 
   Future<bool> _confirmDelete(BuildContext context) async {
-    return await showDialog(
+    return await showDialog<bool>(
           context: context,
-          builder: (BuildContext context) {
+          builder: (BuildContext dialogContext) {
             return AlertDialog(
               title: const Text('Delete Expense'),
               content: const Text(
@@ -130,11 +200,11 @@ class ExpenseCard extends StatelessWidget {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
                   child: const Text('Cancel'),
                 ),
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(true),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
                   child: const Text(
                     'Delete',
                     style: TextStyle(color: Colors.red),

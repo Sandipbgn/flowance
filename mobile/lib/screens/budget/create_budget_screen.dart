@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
-import '../../core/services/auth_service.dart';
-import '../../core/services/budget_service.dart';
+import '../../core/services/preferences_service.dart';
+import '../../core/repositories/budget_repository.dart';
+import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
 
 class CreateBudgetScreen extends StatefulWidget {
@@ -25,6 +26,8 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
   bool _isLoading = false;
   String? _errorMessage;
   bool _isEditing = false;
+  Budget? _existingBudget;
+  double? _initialCurrentBudget;
 
   @override
   void didChangeDependencies() {
@@ -38,7 +41,26 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
       _selectedCategory = args['category'] as ExpenseCategory;
       _selectedMonth = args['month'] as int;
       _selectedYear = args['year'] as int;
-      _amountController.text = (args['currentBudget'] as double).toString();
+      _initialCurrentBudget = (args['currentBudget'] as num?)?.toDouble();
+      if (_initialCurrentBudget != null) {
+        _amountController.text = _initialCurrentBudget.toString();
+      }
+      // If editing by id present, fetch the budget details to preserve createdAt
+      if (widget.budgetId != null) {
+        final budgetRepo = Provider.of<BudgetRepository>(context, listen: false);
+        budgetRepo.getBudgetById(widget.budgetId!).then((b) {
+          if (!mounted) return;
+          if (b != null) {
+            setState(() {
+              _existingBudget = b;
+              _selectedCategory = b.category;
+              _selectedMonth = b.month;
+              _selectedYear = b.year;
+              _amountController.text = b.amount.toString();
+            });
+          }
+        }).catchError((_) {});
+      }
     }
   }
 
@@ -51,25 +73,46 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
     });
 
     try {
-      final authService = Provider.of<AuthService>(context, listen: false);
-      final budgetService = Provider.of<BudgetService>(context, listen: false);
-
-      if (authService.token == null) {
-        setState(() {
-          _errorMessage = 'You must be logged in to create a budget';
-          _isLoading = false;
-        });
-        return;
-      }
+      final budgetRepo = Provider.of<BudgetRepository>(context, listen: false);
 
       final amount = double.tryParse(_amountController.text) ?? 0;
 
-      final budget = await budgetService.createBudget(
-        token: authService.token!,
-        amount: amount,
-        category: _selectedCategory,
-        month: _selectedMonth,
-        year: _selectedYear,
+      if (_isEditing && widget.budgetId != null && _existingBudget != null) {
+        final updatedBudget = await budgetRepo.updateBudget(
+          Budget(
+            id: widget.budgetId!,
+            amount: amount,
+            category: _selectedCategory,
+            month: _selectedMonth,
+            year: _selectedYear,
+            createdAt: _existingBudget!.createdAt,
+            updatedAt: DateTime.now(),
+          ),
+        );
+
+        if (mounted) {
+          if (updatedBudget != null) {
+            Navigator.pop(context);
+          } else {
+            setState(() {
+              _errorMessage = 'Failed to update budget';
+              _isLoading = false;
+            });
+          }
+        }
+        return;
+      }
+
+      final budget = await budgetRepo.createBudget(
+        Budget(
+          id: '',
+          amount: amount,
+          category: _selectedCategory,
+          month: _selectedMonth,
+          year: _selectedYear,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
       );
 
       if (mounted) {
@@ -83,6 +126,7 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
         }
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Error: $e';
         _isLoading = false;
@@ -193,6 +237,8 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = context.watch<PreferencesService>();
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Budget' : 'Create Budget'),
@@ -318,6 +364,17 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
                                       fontSize: 14,
                                     ),
                                   ),
+                                  if (_existingBudget != null ||
+                                      _initialCurrentBudget != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Current: ${prefs.formatMoney(_existingBudget?.amount ?? _initialCurrentBudget ?? 0)}',
+                                      style: TextStyle(
+                                        color: Colors.grey[600],
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -334,10 +391,11 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
                 controller: _amountController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Budget Amount',
-                  prefixIcon: Icon(Icons.attach_money),
-                  hintText: '0.00',
+                decoration: InputDecoration(
+                  labelText: 'Budget Amount (${prefs.currency})',
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                  suffixText: prefs.currency,
+                  hintText: prefs.formatMoney(0),
                 ),
                 validator: (value) {
                   if (value == null || value.isEmpty) {

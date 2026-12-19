@@ -15,13 +15,23 @@ class ApiConstants {
   static const String register = '/auth/register';
   static const String forgotPassword = '/auth/forgot-password';
   static const String resetPassword = '/auth/reset-password';
-  static const String refreshToken = '/auth/refresh-token';
+  static const String refreshToken = '/auth/refresh';
   static const String logout = '/auth/logout';
 
   // User endpoints
   static const String user = '/users/profile';
   static const String updateUser = '/users/profile';
   static const String updatePassword = '/users/password';
+  static const String preferences = '/users/preferences';
+  static const String deleteAccount = '/users/account';
+
+  // Finance endpoints
+  static const String income = '/income';
+  static const String categories = '/categories';
+  static const String paymentMethods = '/payment-methods';
+  static const String dashboard = '/dashboard';
+  static const String reportSummary = '/reports/summary';
+  static const String notifications = '/notifications';
 
   // Budget endpoints
   static const String budgets = '/budgets';

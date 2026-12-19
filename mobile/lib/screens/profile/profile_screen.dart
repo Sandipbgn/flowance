@@ -5,6 +5,8 @@ import 'dart:io';
 import '../../core/constants/app_theme.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/services/preferences_service.dart';
+import '../../core/services/sync_service.dart';
 import '../../models/user_model.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -39,23 +41,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final authService = Provider.of<AuthService>(context, listen: false);
 
       if (authService.token == null) {
-        Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+          }
+        });
         return;
       }
 
-      final user = await authService.getUserProfile();
+      final user = await authService.getUserProfile() ?? authService.currentUser;
+      if (!mounted) return;
 
       setState(() {
         _user = user;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Failed to load profile: $e';
       });
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -64,6 +74,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final picker = ImagePicker();
       final XFile? pickedImage =
           await picker.pickImage(source: ImageSource.gallery);
+      if (!mounted) return;
 
       if (pickedImage != null) {
         setState(() {
@@ -74,6 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         // and update the user profile
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Failed to pick image: $e';
       });
@@ -81,9 +93,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _logout() async {
+    final syncService = Provider.of<SyncService>(context, listen: false);
+    final preferences = Provider.of<PreferencesService>(context, listen: false);
     final authService = Provider.of<AuthService>(context, listen: false);
-    await authService.logout();
-    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+
+    setState(() => _isLoading = true);
+    try {
+      await syncService.clearLocalData();
+      await preferences.reset();
+      await authService.logout();
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.login,
+        (_) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to log out: $e')),
+      );
+    }
+  }
+
+  void _confirmDeleteAccount() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
   }
 
   void _confirmLogout() {
@@ -116,17 +154,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final prefs = context.watch<PreferencesService>();
+
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Scaffold(
+        appBar: AppBar(title: const Text('Profile')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
     }
 
     if (_errorMessage != null) {
-      return Center(
-          child:
-              Text(_errorMessage!, style: const TextStyle(color: Colors.red)));
+      return Scaffold(
+        appBar: AppBar(title: const Text('Profile')),
+        body: Center(
+          child: Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
+        ),
+      );
     }
 
     return Scaffold(
+      appBar: AppBar(title: const Text('Profile')),
       body: _user == null
           ? Center(
               child: Column(
@@ -211,6 +258,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     color: Colors.grey[600],
                                   ),
                                 ),
+                                if (_user!.createdAt != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Member since ${prefs.formatDate(_user!.createdAt!)}',
+                                    style: TextStyle(
+                                      color: Colors.grey[600],
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -263,6 +320,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             contentPadding: EdgeInsets.zero,
                             onTap: () {
                               // Navigate to payment methods screen
+                            },
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: const Icon(Icons.tune),
+                            title: const Text('Preferences'),
+                            trailing: const Icon(Icons.chevron_right),
+                            contentPadding: EdgeInsets.zero,
+                            onTap: () {
+                              Navigator.of(context)
+                                  .pushNamed(AppRoutes.preferences);
+                            },
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: const Icon(Icons.category_outlined),
+                            title: const Text('Categories & payment methods'),
+                            trailing: const Icon(Icons.chevron_right),
+                            contentPadding: EdgeInsets.zero,
+                            onTap: () {
+                              Navigator.of(context)
+                                  .pushNamed(AppRoutes.manageCatalog);
+                            },
+                          ),
+                          const Divider(),
+                          ListTile(
+                            leading: const Icon(Icons.notifications_outlined),
+                            title: const Text('Notifications'),
+                            trailing: const Icon(Icons.chevron_right),
+                            contentPadding: EdgeInsets.zero,
+                            onTap: () {
+                              Navigator.of(context)
+                                  .pushNamed(AppRoutes.notifications);
                             },
                           ),
                         ],
@@ -406,6 +496,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+
+                  // Delete account tile
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: const Icon(Icons.delete_forever, color: Colors.red),
+                      title: const Text(
+                        'Delete account',
+                        style: TextStyle(
+                          color: Colors.red,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right, color: Colors.red),
+                      onTap: _confirmDeleteAccount,
+                    ),
+                  ),
                   const SizedBox(height: 40),
 
                   // App version
@@ -420,6 +528,124 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _passwordController = TextEditingController();
+  bool _obscurePassword = true;
+  bool _isDeleting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      setState(() => _error = 'Please enter your password');
+      return;
+    }
+
+    setState(() {
+      _isDeleting = true;
+      _error = null;
+    });
+
+    final authService = Provider.of<AuthService>(context, listen: false);
+    final syncService = Provider.of<SyncService>(context, listen: false);
+    final preferences = Provider.of<PreferencesService>(context, listen: false);
+
+    final result = await authService.deleteAccount(password);
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      await syncService.clearLocalData(pushFirst: false);
+      await preferences.reset();
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.login,
+        (_) => false,
+      );
+      return;
+    }
+
+    setState(() {
+      _isDeleting = false;
+      _error = result['error']?.toString() ?? 'Could not delete account';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(
+        'Delete Account',
+        style: TextStyle(color: Colors.red),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This action cannot be undone. All of your data on the server—including your account, expenses, income, budgets, notifications, and settings—will be permanently deleted.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            enabled: !_isDeleting,
+            decoration: InputDecoration(
+              labelText: 'Password',
+              errorText: _error,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                ),
+                onPressed: _isDeleting
+                    ? null
+                    : () => setState(() => _obscurePassword = !_obscurePassword),
+              ),
+            ),
+            onSubmitted: (_) {
+              if (!_isDeleting) _submit();
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isDeleting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _isDeleting ? null : _submit,
+          child: _isDeleting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.red,
+                  ),
+                )
+              : const Text(
+                  'Delete',
+                  style: TextStyle(color: Colors.red),
+                ),
+        ),
+      ],
     );
   }
 }
