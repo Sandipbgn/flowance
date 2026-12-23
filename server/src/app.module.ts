@@ -20,6 +20,8 @@ import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AccountsModule } from './modules/accounts/accounts.module';
 import { TransfersModule } from './modules/transfers/transfers.module';
 import { MetaModule } from './modules/meta/meta.module';
+import { GoalsModule } from './modules/goals/goals.module';
+import { SyncModule } from './modules/sync/sync.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -44,6 +46,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     AccountsModule,
     TransfersModule,
     MetaModule,
+    GoalsModule,
+    SyncModule,
   ],
   controllers: [AppController],
   providers: [

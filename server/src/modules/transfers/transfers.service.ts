@@ -46,7 +46,8 @@ export class TransfersService {
   }
 
   async remove(userId: string, id: string) {
-    const r = await this.repo.delete({ id, userId });
-    if (!r.affected) throw new NotFoundException(`Transfer with ID ${id} not found`);
+    const t = await this.repo.findOne({ where: { id, userId } });
+    if (!t) throw new NotFoundException(`Transfer with ID ${id} not found`);
+    await this.repo.remove(t); // remove (not delete): the sync subscriber writes the tombstone
   }
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, IsNull, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { coded } from '../../common/coded-exception';
 import { Budget } from './entities/budget.entity';
 import { Expense } from '../expenses/entities/expense.entity';
 import { BudgetFilterDto, CreateBudgetDto, UpdateBudgetDto } from './dto/budget.dto';
@@ -118,13 +119,12 @@ export class BudgetsService implements OnModuleInit {
     const dup = await this.repo.findOne({
       where: { userId, category: next.category ?? IsNull(), startDate: next.startDate, endDate: next.endDate } as FindOptionsWhere<Budget>,
     });
-    if (dup && dup.id !== id) throw new ConflictException('A budget for this category and period already exists');
+    if (dup && dup.id !== id) throw coded(ConflictException, 'PERIOD_TAKEN', 'A budget for this category and period already exists');
     await this.repo.save(Object.assign(b, { amount: dto.amount ?? b.amount, category: next.category ?? null, ...period }));
     return this.findOne(userId, id);
   }
 
   async remove(userId: string, id: string) {
-    const r = await this.repo.delete({ id, userId });
-    if (!r.affected) throw new NotFoundException(`Budget with ID ${id} not found`);
+    await this.repo.remove(await this.get(userId, id)); // remove (not delete): the sync subscriber writes the tombstone
   }
 }

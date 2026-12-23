@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Rev } from '../../sync/rev.column';
 import { User } from '../../users/entities/user.entity';
 import { Account } from '../../accounts/entities/account.entity';
 
@@ -36,6 +37,9 @@ export class Transfer {
 
   @Column()
   userId: string;
+
+  @Rev()
+  rev: number;
 
   @CreateDateColumn()
   createdAt: Date;

@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Rev } from '../../sync/rev.column';
 import { User } from '../../users/entities/user.entity';
 
 export const ACCOUNT_TYPES = ['cash', 'bank', 'wallet', 'card', 'other'] as const;
@@ -26,6 +27,9 @@ export class Account {
 
   @Column()
   userId: string;
+
+  @Rev()
+  rev: number;
 
   @CreateDateColumn()
   createdAt: Date;

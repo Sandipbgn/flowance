@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { coded } from '../../common/coded-exception';
 import { Account } from './entities/account.entity';
 import { CreateAccountDto, UpdateAccountDto } from './dto/account.dto';
 
@@ -36,7 +37,7 @@ export class AccountsService {
 
   /** For other modules: the account must exist and belong to the user (400 otherwise). */
   async assertOwned(userId: string, id?: string | null) {
-    if (id && !(await this.repo.exists({ where: { id, userId } }))) throw new BadRequestException('Unknown account');
+    if (id && !(await this.repo.exists({ where: { id, userId } }))) throw coded(BadRequestException, 'UNKNOWN_ACCOUNT', 'Unknown account');
   }
 
   private async assertNameFree(userId: string, name: string, exceptId?: string) {
@@ -45,11 +46,11 @@ export class AccountsService {
       .where('a.userId = :userId AND lower(a.name) = lower(:name)', { userId, name })
       .andWhere(exceptId ? 'a.id != :exceptId' : '1=1', { exceptId })
       .getExists();
-    if (clash) throw new ConflictException('An account with this name already exists');
+    if (clash) throw coded(ConflictException, 'NAME_TAKEN', 'An account with this name already exists');
   }
 
   async create(userId: string, dto: CreateAccountDto) {
-    if ((await this.repo.countBy({ userId })) >= MAX_ACCOUNTS) throw new BadRequestException(`At most ${MAX_ACCOUNTS} accounts`);
+    if ((await this.repo.countBy({ userId })) >= MAX_ACCOUNTS) throw coded(BadRequestException, 'LIMIT_REACHED', `At most ${MAX_ACCOUNTS} accounts`);
     await this.assertNameFree(userId, dto.name);
     const a = await this.repo.save(this.repo.create({ ...dto, userId }));
     return this.findOne(userId, a.id);
@@ -64,14 +65,15 @@ export class AccountsService {
   }
 
   async remove(userId: string, id: string) {
-    if (!(await this.repo.exists({ where: { id, userId } }))) throw new NotFoundException(`Account with ID ${id} not found`);
+    const a = await this.repo.findOne({ where: { id, userId } });
+    if (!a) throw new NotFoundException(`Account with ID ${id} not found`);
     const [{ used }] = await this.repo.query(
       `SELECT (EXISTS (SELECT 1 FROM expenses WHERE "accountId" = $1 AND "userId" = $2)
             OR EXISTS (SELECT 1 FROM incomes WHERE "accountId" = $1 AND "userId" = $2)
             OR EXISTS (SELECT 1 FROM transfers WHERE ("fromAccountId" = $1 OR "toAccountId" = $1) AND "userId" = $2)) AS used`,
       [id, userId],
     );
-    if (used) throw new ConflictException('Account has transactions or transfers; archive it instead');
-    await this.repo.delete({ id, userId });
+    if (used) throw coded(ConflictException, 'ACCOUNT_HAS_HISTORY', 'Account has transactions or transfers; archive it instead');
+    await this.repo.remove(a); // remove (not delete): the sync subscriber writes the tombstone
   }
 }

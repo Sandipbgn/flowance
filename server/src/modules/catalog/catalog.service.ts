@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
+import { coded } from '../../common/coded-exception';
 import { Category, CategoryType } from './entities/category.entity';
 import { PaymentMethod } from './entities/payment-method.entity';
 import { CreateCategoryDto, CreatePaymentMethodDto } from './dto/catalog.dto';
@@ -42,19 +43,20 @@ export class CatalogService implements OnModuleInit {
     });
   }
 
-  async createCategory(userId: string, dto: CreateCategoryDto) {
+  async createCategory(userId: string, dto: CreateCategoryDto & { id?: string }) {
     const name = dto.name.trim().toLowerCase();
-    if ((await this.categories.countBy({ userId })) >= MAX_CATEGORIES) throw new BadRequestException(`At most ${MAX_CATEGORIES} custom categories`);
+    if ((await this.categories.countBy({ userId })) >= MAX_CATEGORIES) throw coded(BadRequestException, 'LIMIT_REACHED', `At most ${MAX_CATEGORIES} custom categories`);
     const dup = await this.categories.findOne({
       where: [{ userId: IsNull(), name, type: dto.type }, { userId, name, type: dto.type }],
     });
-    if (dup) throw new ConflictException('Category already exists');
-    return this.categories.save(this.categories.create({ name, type: dto.type, userId }));
+    if (dup) throw coded(ConflictException, 'NAME_TAKEN', 'Category already exists');
+    return this.categories.save(this.categories.create({ id: dto.id, name, type: dto.type, userId }));
   }
 
   async deleteCategory(userId: string, id: string) {
-    const r = await this.categories.delete({ id, userId }); // defaults have userId null, never match
-    if (!r.affected) throw new NotFoundException('Category not found (default categories cannot be deleted)');
+    const c = await this.categories.findOne({ where: { id, userId } }); // defaults have userId null, never match
+    if (!c) throw new NotFoundException('Category not found (default categories cannot be deleted)');
+    await this.categories.remove(c); // remove (not delete): the sync subscriber writes the tombstone
   }
 
   /** Throws 400 unless `name` is a default or the user's own category of that type. */
@@ -69,18 +71,19 @@ export class CatalogService implements OnModuleInit {
     return this.methods.find({ where: [{ userId: IsNull() }, { userId }], order: { name: 'ASC' } });
   }
 
-  async createMethod(userId: string, dto: CreatePaymentMethodDto) {
+  async createMethod(userId: string, dto: CreatePaymentMethodDto & { id?: string }) {
     const name = dto.name.trim().toLowerCase();
-    if ((await this.methods.countBy({ userId })) >= MAX_METHODS) throw new BadRequestException(`At most ${MAX_METHODS} custom payment methods`);
+    if ((await this.methods.countBy({ userId })) >= MAX_METHODS) throw coded(BadRequestException, 'LIMIT_REACHED', `At most ${MAX_METHODS} custom payment methods`);
     if (await this.methods.exists({ where: [{ userId: IsNull(), name }, { userId, name }] })) {
-      throw new ConflictException('Payment method already exists');
+      throw coded(ConflictException, 'NAME_TAKEN', 'Payment method already exists');
     }
-    return this.methods.save(this.methods.create({ name, userId }));
+    return this.methods.save(this.methods.create({ id: dto.id, name, userId }));
   }
 
   async deleteMethod(userId: string, id: string) {
-    const r = await this.methods.delete({ id, userId });
-    if (!r.affected) throw new NotFoundException('Payment method not found (defaults cannot be deleted)');
+    const m = await this.methods.findOne({ where: { id, userId } });
+    if (!m) throw new NotFoundException('Payment method not found (defaults cannot be deleted)');
+    await this.methods.remove(m); // remove (not delete): the sync subscriber writes the tombstone
   }
 
   async assertMethod(userId: string, name?: string) {

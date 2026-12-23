@@ -7,7 +7,31 @@ const index = (name: string, on: string, unique = false) => `CREATE ${unique ? '
 const check = (table: string, name: string, expr: string) =>
   `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${name}') THEN ALTER TABLE ${table} ADD CONSTRAINT ${name} CHECK (${expr}) NOT VALID; END IF; END $$`;
 
+// D9-D16 sync (phase 3). Tables first, then rev columns, then everything that references them.
+const SYNCED_TABLES = ['expenses', 'incomes', 'transfers', 'accounts', 'budgets', 'categories', 'payment_methods'];
+const SYNC_DDL = [
+  `CREATE TABLE IF NOT EXISTS user_sync ("userId" uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     rev bigint NOT NULL DEFAULT 0, "purgedRev" bigint NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS sync_tombstones ("userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     entity varchar(16) NOT NULL, "entityId" uuid NOT NULL, rev bigint NOT NULL, "createdAt" timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY ("userId", entity, "entityId"))`,
+  `CREATE TABLE IF NOT EXISTS sync_ops ("userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     "opId" uuid NOT NULL, result jsonb NOT NULL, "createdAt" timestamptz NOT NULL DEFAULT now(), PRIMARY KEY ("userId", "opId"))`,
+  `CREATE TABLE IF NOT EXISTS saving_goals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name varchar(40) NOT NULL,
+     "targetAmount" numeric(12,2) NOT NULL, "currentAmount" numeric(12,2) NOT NULL DEFAULT 0, "targetDate" date NOT NULL,
+     description text, "iconName" varchar(50), "userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     rev bigint NOT NULL DEFAULT 0, "createdAt" timestamp NOT NULL DEFAULT now(), "updatedAt" timestamp NOT NULL DEFAULT now())`,
+  ...[...SYNCED_TABLES, 'saving_goals'].flatMap((t) => [
+    `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0`,
+    `CREATE INDEX IF NOT EXISTS ix_${t}_user_rev ON ${t} ("userId", rev)`,
+  ]),
+  `CREATE INDEX IF NOT EXISTS ix_sync_tombstones_user_rev ON sync_tombstones ("userId", rev)`,
+  `CREATE INDEX IF NOT EXISTS ix_sync_ops_created ON sync_ops ("createdAt")`,
+];
+
 export const SCHEMA_STATEMENTS = [
+  ...SYNC_DDL,
+  index('uq_goals_user_lname', 'saving_goals ("userId", lower(name))', true),
   index('uq_accounts_user_lname', 'accounts ("userId", lower(name))', true),
   index('uq_categories_user_lname_type', `categories (COALESCE("userId", ${NIL}), lower(name), type)`, true),
   index('uq_payment_methods_user_lname', `payment_methods (COALESCE("userId", ${NIL}), lower(name))`, true),
@@ -29,6 +53,8 @@ export const SCHEMA_STATEMENTS = [
   check('budgets', 'ck_budgets_month', 'month BETWEEN 1 AND 12'),
   check('budgets', 'ck_budgets_period', '"endDate" >= "startDate"'),
   check('accounts', 'ck_accounts_opening_nonneg', '"openingBalance" >= 0'),
+  check('saving_goals', 'ck_goals_target_pos', '"targetAmount" > 0'),
+  check('saving_goals', 'ck_goals_current_nonneg', '"currentAmount" >= 0'),
 ];
 
 /**

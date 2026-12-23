@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { Account } from '../../accounts/entities/account.entity';
+import { Rev } from '../../sync/rev.column';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('incomes')
@@ -42,6 +43,9 @@ export class Income {
 
   @Column({ type: 'uuid', nullable: true })
   accountId?: string | null;
+
+  @Rev()
+  rev: number;
 
   @CreateDateColumn()
   createdAt: Date;

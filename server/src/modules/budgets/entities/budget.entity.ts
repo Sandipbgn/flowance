@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Rev } from '../../sync/rev.column';
 import { User } from '../../users/entities/user.entity';
 
 /** Budget for a month or custom date range. category null = overall budget for all expenses. */
@@ -32,6 +33,9 @@ export class Budget {
 
   @Column()
   userId: string;
+
+  @Rev()
+  rev: number;
 
   @CreateDateColumn()
   createdAt: Date;

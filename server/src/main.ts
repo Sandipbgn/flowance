@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { json } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { configureApp, setupSwagger } from './app.setup';
@@ -11,7 +12,10 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   app.disable('x-powered-by');
   configureTrustProxy(app); // only trusts the proxy hop(s) configured via env (see src/common/security/trust-proxy.ts)
-  app.useBodyParser('json', { limit: '100kb' });
+  // /sync/push carries up to 100 ops: 512kb, but only for callers that sent a token (anonymous requests keep the 100kb limit below).
+  const pushBody = json({ limit: '512kb' });
+  app.use('/sync/push', (req, res, next) => (req.headers.authorization ? pushBody(req, res, next) : next()));
+  app.useBodyParser('json', { limit: '100kb' }); // skipped for a body the parser above already read
   app.useBodyParser('urlencoded', { limit: '10kb', extended: false });
 
   // API docs are on in development; in production only when ENABLE_SWAGGER=true.

@@ -48,7 +48,6 @@ export class IncomeService {
   }
 
   async remove(userId: string, id: string) {
-    const r = await this.repo.delete({ id, userId });
-    if (!r.affected) throw new NotFoundException(`Income with ID ${id} not found`);
+    await this.repo.remove(await this.findOne(userId, id)); // remove (not delete): the sync subscriber writes the tombstone
   }
 }

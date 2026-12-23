@@ -90,7 +90,7 @@ Sessions: `POST /auth/logout` and a password change revoke every access and refr
 
 Two different things, both documented in `docs/decisions/phase2-server-data.md` (SD3):
 
-1. **New tables/columns (one time).** Deploy with `DB_SYNC=true` once (needed for tables added since the last sync, e.g. `accounts`, `transfers`, `notifications`, `idempotency_keys`), confirm the server is healthy, then set it back to `false` and `docker compose -f docker-compose.prod.yml up -d`. Take a backup first: `docker exec flowance-db pg_dump -U flowance flowance > backup.sql`.
+1. **New tables/columns (one time).** Deploy with `DB_SYNC=true` once (needed for tables added since the last sync, e.g. `accounts`, `transfers`, `notifications`, `idempotency_keys`). The sync tables/columns (`user_sync`, `sync_tombstones`, `sync_ops`, `saving_goals`, `rev` columns) are created by the boot-time SchemaGuard and need no DB_SYNC deploy; existing rows get a rev from the boot backfill, confirm the server is healthy, then set it back to `false` and `docker compose -f docker-compose.prod.yml up -d`. Take a backup first: `docker exec flowance-db pg_dump -U flowance flowance > backup.sql`.
 2. **Constraints and indexes (every start, automatic).** `SchemaGuard` (`src/common/db/schema-guard.service.ts`) runs idempotent `CREATE ... IF NOT EXISTS` / `ADD CONSTRAINT` statements at boot: case-insensitive unique names (accounts, categories, payment methods), unique budget per category+period, `amount > 0` checks, `(userId, date)` indexes. No manual step. If legacy duplicate rows block a unique index, the boot log shows `SchemaGuard ... not applied: ...` and the API keeps running without that constraint. Find and fix duplicates, then restart:
 
 ```sql

@@ -1,4 +1,5 @@
 import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
+import { Rev } from '../../sync/rev.column';
 import { User } from '../../users/entities/user.entity';
 
 export type CategoryType = 'income' | 'expense';
@@ -13,5 +14,6 @@ export class Category {
   @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: true })
   @JoinColumn({ name: 'userId' })
   user?: User;
+  @Rev() rev: number;
   @CreateDateColumn() createdAt: Date;
 }
