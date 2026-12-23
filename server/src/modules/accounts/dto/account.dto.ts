@@ -12,3 +12,8 @@ export class CreateAccountDto {
 export class UpdateAccountDto extends PartialType(CreateAccountDto) {
   @IsOptional() @IsBoolean() archived?: boolean;
 }
+
+/** Sync snapshot of an account: create fields plus `archived` (the client always sends the full row). */
+export class SyncAccountDto extends CreateAccountDto {
+  @IsOptional() @IsBoolean() archived?: boolean;
+}

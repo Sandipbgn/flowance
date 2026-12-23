@@ -14,7 +14,7 @@ class LocalCategoryRepository implements CategoryRepository {
 
   @override
   Future<Category> createCategory(String name, String type) async {
-    final n = name.trim();
+    final n = name.trim().toLowerCase(); // the server stores (and matches) names lower-cased
     for (final c in await getCategories(type: type)) {
       if (c.name.toLowerCase() == n.toLowerCase()) return c;
     }
@@ -43,7 +43,7 @@ class LocalPaymentMethodRepository implements PaymentMethodRepository {
 
   @override
   Future<PaymentMethod> createPaymentMethod(String name) async {
-    final n = name.trim();
+    final n = name.trim().toLowerCase(); // the server stores (and matches) names lower-cased
     for (final m in await getPaymentMethods()) {
       if (m.name.toLowerCase() == n.toLowerCase()) return m;
     }

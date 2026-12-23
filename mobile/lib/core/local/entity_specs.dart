@@ -14,6 +14,9 @@ class EntitySpec {
   const EntitySpec(this.entity, this.table, this.toData, this.fromData);
 }
 
+/// Money on the wire has at most 2 decimals (server: maxDecimalPlaces 2); 0.1 + 0.2 must not become 0.30000000000000004.
+Object? _m(Object? v) => v is num ? (v * 100).round() / 100 : v;
+
 String _now() => DateTime.now().toIso8601String();
 String _ts(Object? v) => DateTime.tryParse('$v') != null ? '$v' : _now();
 String _day(Object? v) {
@@ -27,7 +30,7 @@ final specExpense = EntitySpec(
   'expense',
   'expenses',
   (r) => {
-    'amount': r['amount'],
+    'amount': _m(r['amount']),
     'description': r['description'],
     'category': r['category'],
     'date': r['date'],
@@ -54,7 +57,7 @@ final specIncome = EntitySpec(
   'income',
   'income',
   (r) => {
-    'amount': r['amount'],
+    'amount': _m(r['amount']),
     'description': r['description'],
     'category': r['category'],
     'date': r['date'],
@@ -83,7 +86,7 @@ final specTransfer = EntitySpec(
   (r) => {
     'fromAccountId': r['fromAccountId'],
     'toAccountId': r['toAccountId'],
-    'amount': r['amount'],
+    'amount': _m(r['amount']),
     'date': r['date'],
     'note': r['note'],
   },
@@ -101,7 +104,7 @@ final specTransfer = EntitySpec(
 final specAccount = EntitySpec(
   'account',
   'accounts',
-  (r) => {'name': r['name'], 'type': r['type'], 'openingBalance': r['openingBalance'], 'archived': r['archived'] == 1},
+  (r) => {'name': r['name'], 'type': r['type'], 'openingBalance': _m(r['openingBalance']), 'archived': r['archived'] == 1},
   (id, d) => {
     'id': id,
     'name': jStr(d['name']),
@@ -115,7 +118,7 @@ final specAccount = EntitySpec(
 final specBudget = EntitySpec(
   'budget',
   'budgets',
-  (r) => {'amount': r['amount'], 'category': r['category'], 'month': r['month'], 'year': r['year']},
+  (r) => {'amount': _m(r['amount']), 'category': r['category'], 'month': r['month'], 'year': r['year']},
   (id, d) {
     // Overall (category-less) and custom-period budgets only exist server-side; the app's model is monthly per category.
     if (d['category'] is! String) return null;
@@ -136,8 +139,8 @@ final specGoal = EntitySpec(
   'saving_goals',
   (r) => {
     'name': r['name'],
-    'targetAmount': r['targetAmount'],
-    'currentAmount': r['currentAmount'],
+    'targetAmount': _m(r['targetAmount']),
+    'currentAmount': _m(r['currentAmount']),
     'targetDate': r['targetDate'],
     'description': r['description'],
     'iconName': r['iconName'],

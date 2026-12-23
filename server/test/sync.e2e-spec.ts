@@ -143,6 +143,14 @@ describe('Offline sync: /sync/pull + /sync/push (e2e)', () => {
     expect((await pull(u.token)).changes[0].data).toMatchObject({ amount: 3, note: 'from B' });
   });
 
+  it('account snapshots carry `archived` (the mobile client always sends it), on create and on replace', async () => {
+    const u = await register(app, 'arch');
+    const ac = uuid();
+    const r = await push(u.token, [up('account', ac, { ...acc('Arch'), archived: false }), up('account', ac, { ...acc('Arch'), archived: true })]);
+    expect(r.results.map((x) => x.status)).toEqual(['applied', 'applied']);
+    expect(r.results[1].record).toMatchObject({ archived: true });
+  });
+
   it('upsert of an existing row is a full replace: null or absent optional fields clear', async () => {
     const u = await register(app, 'full');
     const ac = uuid(), id = uuid();

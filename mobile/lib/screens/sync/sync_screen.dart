@@ -80,6 +80,7 @@ String failureReason(OutboxOp op) {
     'PERIOD_TAKEN' => 'You already have a budget for this category and month',
     'UNKNOWN_ACCOUNT' => 'The account was deleted or not synced',
     'ACCOUNT_HAS_HISTORY' => 'This account has transactions, so it cannot be deleted. Archive it instead.',
+    'ID_TAKEN' => 'This item could not be saved (its ID is already in use)',
     'DELETED' => 'This was deleted on another device',
     'VALIDATION' => 'The server did not accept these details${(op.errorMessage ?? '').isEmpty ? '' : ': ${op.errorMessage}'}',
     _ => (op.errorMessage ?? '').isEmpty ? 'The server could not apply this change' : op.errorMessage!,
