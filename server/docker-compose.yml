@@ -1,8 +1,8 @@
-version: '3.8'
-
+# DEVELOPMENT ONLY: well-known passwords, source mounted into the container, ports bound to localhost.
+# Production uses docker-compose.prod.yml.
 services:
   db:
-    image: postgres:15-alpine
+    image: postgres:15.14-alpine3.22
     container_name: flowance-db
     restart: unless-stopped
     environment:

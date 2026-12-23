@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_theme.dart';
@@ -166,7 +167,7 @@ class _CategorySheetState extends State<_CategorySheet> {
           if (widget.options.length > 6)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: TextField(
+              child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
                 decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search categories'),
                 onChanged: (v) => setState(() => _q = v),
               ),

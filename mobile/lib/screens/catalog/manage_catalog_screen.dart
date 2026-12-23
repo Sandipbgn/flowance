@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
@@ -313,7 +314,7 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: TextField(
+          child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
             controller: _search,
             onChanged: (_) => setState(() {}),
             textInputAction: TextInputAction.search,

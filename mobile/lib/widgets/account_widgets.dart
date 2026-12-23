@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_theme.dart';
@@ -116,7 +117,7 @@ class _PickerSheetState extends State<_PickerSheet> {
           if (widget.all.length > 6)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: TextField(
+              child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
                 controller: _q,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(hintText: 'Search accounts', prefixIcon: Icon(Icons.search), isDense: true),

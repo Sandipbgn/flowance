@@ -6,19 +6,20 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { User } from '../users/entities/user.entity';
 import { JwtStrategy } from './strategies/jwt.strategy';
-import { environment } from '../../config/environment.config';
+import { Session } from './entities/session.entity';
+import { SecurityEvent } from './entities/security-event.entity';
+import { SessionsService } from './sessions.service';
+import { SecurityEventsService } from './security-events.service';
+import { LoginThrottle } from '../../common/security/login-throttle';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([User, Session, SecurityEvent]),
     PassportModule,
-    JwtModule.register({
-      secret: environment.jwtSecret,
-      signOptions: { expiresIn: environment.jwtExpiresIn },
-    }),
+    JwtModule.register({}), // secrets/claims are passed per call (access vs refresh differ)
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [AuthService],
+  providers: [AuthService, JwtStrategy, SessionsService, SecurityEventsService, LoginThrottle],
+  exports: [AuthService, SessionsService, SecurityEventsService],
 })
 export class AuthModule {}

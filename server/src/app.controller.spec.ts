@@ -14,9 +14,9 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+  describe('health', () => {
+    it('returns only a status, nothing about version or dependencies', () => {
+      expect(appController.health()).toEqual({ status: 'ok' });
     });
   });
 });

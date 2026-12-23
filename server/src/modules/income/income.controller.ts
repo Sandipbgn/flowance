@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Request } from '@nestjs/common';
+import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { ApiNotFoundResponse, ApiTags } from '@nestjs/swagger';
 import { Protected } from '../../common/protected.decorator';
 import { Income } from './entities/income.entity';
@@ -13,6 +14,7 @@ export class IncomeController {
   constructor(private readonly service: IncomeService) {}
 
   @Post()
+  @Idempotent()
   create(@Request() req, @Body() dto: CreateIncomeDto): Promise<Income> {
     return this.service.create(req.user.id, dto);
   }

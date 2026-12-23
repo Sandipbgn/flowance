@@ -70,3 +70,16 @@ Plain `http://` only works in debug builds. Release builds must use an `https://
 - **App lock** (Settings, Security): fingerprint, face or the phone's PIN when the app opens or returns after 30 seconds away. Needs a screen lock set on the phone.
 - **Daily reminder** (Preferences, Summary reminders): a local notification at 8 pm. Android 13+ asks for notification permission when you turn it on.
 - Notifications from the server (budget alerts, summaries) appear inside the app, under the bell. There is no push service.
+
+
+## Release build (security)
+
+```
+fvm flutter build apk --release \
+  --dart-define=API_BASE_URL=https://api.example.com \
+  --obfuscate --split-debug-info=build/symbols
+```
+- The app refuses to start a release build whose `API_BASE_URL` is not `https://` (`SecureHttp`).
+- `--obfuscate --split-debug-info` hides Dart symbol names; keep `build/symbols` privately to de-obfuscate crash traces (`flutter symbolize`). Same flags for `build ipa`.
+- Sign with a real keystore (`android/key.properties`). Without one Gradle falls back to the **debug key**: never ship that.
+- Security decisions: `docs/decisions/phase2-mobile.md`.

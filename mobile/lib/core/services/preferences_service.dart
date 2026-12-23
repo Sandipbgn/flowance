@@ -49,11 +49,14 @@ class PreferencesService extends ChangeNotifier {
   void _apply(Map<String, dynamic> j) {
     final c = j['currency'];
     if (c is String && c.isNotEmpty) currency = c;
-    dateFormat = j['dateFormat'] ?? dateFormat;
-    theme = j['theme'] ?? theme;
-    final n = j['notifications'] as Map<String, dynamic>?;
-    budgetAlerts = n?['budgetAlerts'] ?? budgetAlerts;
-    summaryReminders = n?['summaryReminders'] ?? summaryReminders;
+    final df = j['dateFormat'], th = j['theme'];
+    if (df is String && dateFormats.contains(df)) dateFormat = df;
+    if (th is String && const ['light', 'dark', 'system'].contains(th)) theme = th;
+    final n = j['notifications'];
+    if (n is Map) {
+      if (n['budgetAlerts'] is bool) budgetAlerts = n['budgetAlerts'];
+      if (n['summaryReminders'] is bool) summaryReminders = n['summaryReminders'];
+    }
   }
 
   Map<String, dynamic> toJson() => {
@@ -69,7 +72,8 @@ class PreferencesService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final cached = prefs.getString(_cacheKey);
       if (cached != null) {
-        _apply(json.decode(cached));
+        final c = json.decode(cached);
+        if (c is Map<String, dynamic>) _apply(c);
         notifyListeners();
       }
       final fresh = await _api.preferences();

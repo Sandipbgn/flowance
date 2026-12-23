@@ -1,25 +1,27 @@
 import { Controller, Get, Query, Request } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsoDate } from '../../common/dto/iso-date';
 import { Protected } from '../../common/protected.decorator';
 import { AnalyticsService } from './analytics.service';
 import type { Period } from '../../common/period';
 
 class DashboardQueryDto {
-  @IsOptional() @Type(() => Date) @IsDate() from?: Date;
-  @IsOptional() @Type(() => Date) @IsDate() to?: Date;
+  /** Both or neither; at most 5 years apart. */
+  @IsOptional() @IsoDate() from?: string;
+  @IsOptional() @IsoDate() to?: string;
 }
 
 class ReportQueryDto {
   @IsIn(['daily', 'weekly', 'monthly', 'yearly']) period: Period;
   /** Any date inside the wanted period; defaults to today. */
-  @IsOptional() @Type(() => Date) @IsDate() date?: Date;
+  @IsOptional() @IsoDate() date?: string;
 }
 
 class MonthQueryDto {
-  @IsInt() @Min(2000) year: number;
-  @IsInt() @Min(1) @Max(12) month: number;
+  @Type(() => Number) @IsInt() @Min(2000) @Max(2200) year: number;
+  @Type(() => Number) @IsInt() @Min(1) @Max(12) month: number;
 }
 
 @ApiTags('Dashboard, reports & insights')

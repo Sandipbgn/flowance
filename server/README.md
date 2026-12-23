@@ -72,18 +72,53 @@ With Mau, you can deploy your application in just a few clicks, allowing you to 
 
 ## Production settings
 
-Set `NODE_ENV=production` and these environment variables (see `docker-compose.prod.yml`, which reads them from a `.env` next to it):
+Set `NODE_ENV=production` and these environment variables (see `docker-compose.prod.yml`, which reads them from a `.env` next to it; compose refuses to start if a required one is missing):
 
 | Variable | Required | Meaning |
 |---|---|---|
 | `JWT_SECRET`, `JWT_REFRESH_SECRET` | yes | Random, different, at least 32 characters. The server refuses to start otherwise. Generate with `openssl rand -hex 32`. |
 | `DB_PASSWORD` | yes | Postgres password (the database is not published to the host). |
-| `CORS_ORIGINS` | for browser clients | Comma-separated origins, e.g. `https://app.example.com`. Empty means no browser origin is allowed. |
+| `CORS_ORIGINS` | for browser clients | Comma-separated origins, e.g. `https://app.example.com`. Empty means no browser origin is allowed. The mobile app does not need CORS. |
 | `ENABLE_SWAGGER` | no | `true` serves the API docs at `/api/docs` in production. Off by default. |
 | `DB_SYNC` | no | Schema auto-sync is **off** in production. Set `DB_SYNC=true` for the one deploy that changes entities, then set it back to `false`. |
+| `TRUST_PROXY_HOPS` | no | Reverse-proxy hops in front of the API (see `src/common/security/trust-proxy.ts`). |
 | `BIND` | no | Host interface for the API port. Default `127.0.0.1`: put a TLS reverse proxy in front. |
 
 Sessions: `POST /auth/logout` and a password change revoke every access and refresh token of that user. Access tokens last 1 hour, refresh tokens 30 days.
+
+### Database schema in production (`DB_SYNC=false`)
+
+Two different things, both documented in `docs/decisions/phase2-server-data.md` (SD3):
+
+1. **New tables/columns (one time).** Deploy with `DB_SYNC=true` once (needed for tables added since the last sync, e.g. `accounts`, `transfers`, `notifications`, `idempotency_keys`), confirm the server is healthy, then set it back to `false` and `docker compose -f docker-compose.prod.yml up -d`. Take a backup first: `docker exec flowance-db pg_dump -U flowance flowance > backup.sql`.
+2. **Constraints and indexes (every start, automatic).** `SchemaGuard` (`src/common/db/schema-guard.service.ts`) runs idempotent `CREATE ... IF NOT EXISTS` / `ADD CONSTRAINT` statements at boot: case-insensitive unique names (accounts, categories, payment methods), unique budget per category+period, `amount > 0` checks, `(userId, date)` indexes. No manual step. If legacy duplicate rows block a unique index, the boot log shows `SchemaGuard ... not applied: ...` and the API keeps running without that constraint. Find and fix duplicates, then restart:
+
+```sql
+SELECT "userId", lower(name), count(*) FROM accounts GROUP BY 1,2 HAVING count(*) > 1;
+SELECT coalesce("userId"::text,''), lower(name), type, count(*) FROM categories GROUP BY 1,2,3 HAVING count(*) > 1;
+SELECT coalesce("userId"::text,''), lower(name), count(*) FROM payment_methods GROUP BY 1,2 HAVING count(*) > 1;
+SELECT "userId", coalesce(category,''), "startDate", "endDate", count(*) FROM budgets GROUP BY 1,2,3,4 HAVING count(*) > 1;
+```
+
+CHECK constraints are added `NOT VALID`: they apply to every new or edited row; old rows are not rescanned.
+
+### API behaviour worth knowing
+
+- Lists (`/expenses`, `/income`, `/transfers`, `/budgets`, `/notifications`) take `limit` (1-100, default 50) and `offset` (0-100000) and return a plain array; page until a response is shorter than `limit`.
+- Dates are ISO only: `YYYY-MM-DD` (a full ISO datetime is accepted and cut to its date). Ranges (`startDate/endDate`, `from/to`, custom budgets) must be ordered and at most 5 years.
+- Unknown JSON fields are rejected with 400. Errors always look like `{statusCode, error, message, requestId}`; the same id is in the `X-Request-Id` response header and the server log line.
+- Liveness: `GET /health` returns `{"status":"ok"}`.
+- JSON body limit 100 kB.
+
+### Container
+
+Image is pinned (`node:24-alpine3.22`), runs as `node`, read-only root filesystem with `/tmp` as tmpfs, all capabilities dropped, `no-new-privileges`, 512 MB / 200 pids limits, log rotation. Postgres is not published to the host. Rebuild after changing the pin and run `npm audit --omit=dev` + `npm run test:e2e`.
+
+### Known audit findings (`npm audit`)
+
+Fixed with `npm audit fix` and by moving `bcrypt` 5 -> 6 (removes `tar` / `node-pre-gyp`, critical, install-time only). Remaining, production dependencies:
+
+- `glob` and `minimatch` inside `typeorm` (moderate, ReDoS on crafted *patterns*). The only fix is `--force`, which downgrades TypeORM to 0.0.x, i.e. a breaking rewrite. Not exploitable here: patterns are our own fixed entity paths, never user input. Revisit when TypeORM publishes a release with updated `glob`.
 
 ## Resources
 

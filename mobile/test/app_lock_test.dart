@@ -68,4 +68,15 @@ void main() {
     expect(await s.setEnabled(true), false);
     expect(s.enabled, false);
   });
+
+  test('setting the clock back does not defeat the timeout', () async {
+    SharedPreferences.setMockInitialValues({'appLock': true});
+    final s = make();
+    await s.load();
+    await s.unlock();
+    s.onPaused();
+    now = now.subtract(const Duration(hours: 2));
+    s.onResumed();
+    expect(s.locked, true);
+  });
 }

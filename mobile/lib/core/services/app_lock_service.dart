@@ -81,7 +81,8 @@ class AppLockService extends ChangeNotifier {
   void onResumed() {
     if (!_enabled || _locked || _authenticating) return;
     final left = _leftAt;
-    if (left != null && _now().difference(left) >= grace) {
+    // A negative gap means the clock was set back: treat as expired, never as "just left".
+    if (left != null && (_now().difference(left) >= grace || _now().isBefore(left))) {
       _locked = true;
       notifyListeners();
     }

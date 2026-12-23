@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_theme.dart';
 import 'ui.dart';
@@ -344,7 +345,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               Row(children: [
                 for (final c in [(_min, 'Min'), (_max, 'Max')]) ...[
                   Expanded(
-                    child: TextField(
+                    child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(12)],
                       controller: c.$1,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(labelText: c.$2, isDense: true),
@@ -380,7 +381,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               ],
               label(f.categories.isEmpty ? 'Categories' : 'Categories (${f.categories.length})'),
               if (widget.categories.length > 6)
-                TextField(
+                TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   controller: _search,
                   decoration: const InputDecoration(hintText: 'Search categories', prefixIcon: Icon(Icons.search), isDense: true),
                   onChanged: (_) => setState(() {}),

@@ -8,7 +8,7 @@ import 'finance_api.dart';
 String _cell(Object? v) {
   var s = '${v ?? ''}';
   // Stop spreadsheet formula injection from user-typed text.
-  if (s.isNotEmpty && '=+-@'.contains(s[0]) && double.tryParse(s) == null) s = "'$s";
+  if (s.isNotEmpty && '=+-@\t\r'.contains(s[0]) && double.tryParse(s) == null) s = "'$s";
   return s.contains(RegExp(r'[",\n\r]')) ? '"${s.replaceAll('"', '""')}"' : s;
 }
 
@@ -40,8 +40,26 @@ Future<int> exportTransactions(ExpenseRepository repo, FinanceApi api) async {
     incomes = await api.incomes();
   } catch (_) {/* offline: export what is on the device */}
   final dir = await getTemporaryDirectory();
-  final file = File('${dir.path}/flowance-transactions-${_day(DateTime.now())}.csv');
-  await file.writeAsString(buildCsv(expenses, incomes));
-  await Share.shareXFiles([XFile(file.path, mimeType: 'text/csv')], subject: 'Flowance transactions');
+  final file = File('${dir.path}/$_prefix${_day(DateTime.now())}.csv');
+  try {
+    await file.writeAsString(buildCsv(expenses, incomes));
+    await Share.shareXFiles([XFile(file.path, mimeType: 'text/csv')], subject: 'Flowance transactions');
+  } finally {
+    // The plain-text copy must not outlive the share sheet.
+    try {
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+  }
   return expenses.length + incomes.length;
+}
+
+const _prefix = 'flowance-transactions-';
+
+/// Deletes any export left behind (app killed while sharing). Called at startup and on logout.
+Future<void> deleteExportFiles() async {
+  final dir = await getTemporaryDirectory();
+  await for (final e in dir.list()) {
+    final name = e.path.split(Platform.pathSeparator).last;
+    if (e is File && name.startsWith(_prefix) && name.endsWith('.csv')) await e.delete();
+  }
 }

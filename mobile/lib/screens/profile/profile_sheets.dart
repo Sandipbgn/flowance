@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
@@ -121,10 +122,10 @@ class _EditProfileState extends State<_EditProfile> {
         onChanged: () => setState(() {}),
         child: Column(children: [
           const SizedBox(height: 8),
-          TextFormField(controller: _first, enabled: !_busy, decoration: const InputDecoration(labelText: 'First name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'first name')),
-          TextFormField(controller: _last, enabled: !_busy, decoration: const InputDecoration(labelText: 'Last name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'last name')),
+          TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)], controller: _first, enabled: !_busy, decoration: const InputDecoration(labelText: 'First name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'first name')),
+          TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)], controller: _last, enabled: !_busy, decoration: const InputDecoration(labelText: 'Last name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'last name')),
           const SizedBox(height: 8),
-          TextFormField(controller: _phone, enabled: !_busy, decoration: const InputDecoration(labelText: 'Phone (optional)', hintText: '+977 98XXXXXXXX'), keyboardType: TextInputType.phone, maxLength: 20, validator: validatePhone),
+          TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(20)], controller: _phone, enabled: !_busy, decoration: const InputDecoration(labelText: 'Phone (optional)', hintText: '+977 98XXXXXXXX'), keyboardType: TextInputType.phone, maxLength: 20, validator: validatePhone),
           const SizedBox(height: 8),
           TextFormField(initialValue: email, enabled: false, decoration: const InputDecoration(labelText: 'Email', helperText: 'Your email is how you sign in, so it cannot be changed here.', helperMaxLines: 2)),
         ]),
@@ -192,9 +193,9 @@ class _ChangePasswordState extends State<_ChangePassword> {
           onChanged: () => setState(() {}),
           child: Column(children: [
             const SizedBox(height: 8),
-            TextFormField(controller: _current, enabled: !_busy, obscureText: !_show, autofillHints: const [AutofillHints.password], textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: 'Current password', suffixIcon: toggle), validator: (v) => (v ?? '').isEmpty ? 'Enter your current password' : null),
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(128)], controller: _current, enabled: !_busy, obscureText: !_show, autofillHints: const [AutofillHints.password], textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: 'Current password', suffixIcon: toggle), validator: (v) => (v ?? '').isEmpty ? 'Enter your current password' : null),
             const SizedBox(height: 12),
-            TextFormField(controller: _next, enabled: !_busy, obscureText: !_show, autofillHints: const [AutofillHints.newPassword], textInputAction: TextInputAction.next, decoration: const InputDecoration(labelText: 'New password'), validator: (v) => (v ?? '').length < 8 ? 'Use at least 8 characters' : ((v ?? '').length > 72 ? 'Use 72 characters or fewer' : (v == _current.text ? 'Choose a password you have not used here' : null))),
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(128)], controller: _next, enabled: !_busy, obscureText: !_show, autofillHints: const [AutofillHints.newPassword], textInputAction: TextInputAction.next, decoration: const InputDecoration(labelText: 'New password'), validator: (v) => (v ?? '').length < 8 ? 'Use at least 8 characters' : ((v ?? '').length > 72 ? 'Use 72 characters or fewer' : (v == _current.text ? 'Choose a password you have not used here' : null))),
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Row(children: [
@@ -203,7 +204,7 @@ class _ChangePasswordState extends State<_ChangePassword> {
             ),
             Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(strengthLabels[s], style: Theme.of(context).textTheme.bodySmall))),
             const SizedBox(height: 12),
-            TextFormField(controller: _confirm, enabled: !_busy, obscureText: !_show, textInputAction: TextInputAction.done, decoration: const InputDecoration(labelText: 'Repeat new password'), validator: (v) => v != _next.text ? 'The passwords do not match' : null, onFieldSubmitted: (_) => _save()),
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(128)], controller: _confirm, enabled: !_busy, obscureText: !_show, textInputAction: TextInputAction.done, decoration: const InputDecoration(labelText: 'Repeat new password'), validator: (v) => v != _next.text ? 'The passwords do not match' : null, onFieldSubmitted: (_) => _save()),
           ]),
         ),
         const SizedBox(height: 12),

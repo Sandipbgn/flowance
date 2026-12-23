@@ -18,8 +18,8 @@ class DBProvider {
   }
 
   Future<Database> _initDB(String fileName) async {
-    final Directory documentsDirectory = await getApplicationDocumentsDirectory();
-    final String path = join(documentsDirectory.path, fileName);
+    final String path = await dbPath(fileName);
+    await _adoptLegacyDb(path, fileName);
 
     return await openDatabase(
       path,
@@ -27,6 +27,36 @@ class DBProvider {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+  }
+
+  /// App-private, non-backed-up folder. iOS: Application Support/secure is created in AppDelegate with
+  /// NSFileProtectionComplete and excluded from backup. Android: files dir (backups disabled).
+  static Future<String> dbPath(String fileName) async {
+    final dir = Directory(join((await getApplicationSupportDirectory()).path, 'secure'));
+    await dir.create(recursive: true);
+    return join(dir.path, fileName);
+  }
+
+  /// Older versions kept the DB in Documents (iOS: included in iCloud/iTunes backups). Move it once.
+  Future<void> _adoptLegacyDb(String path, String fileName) async {
+    try {
+      final old = File(join((await getApplicationDocumentsDirectory()).path, fileName));
+      if (await old.exists() && !await File(path).exists()) {
+        await old.rename(path);
+      } else if (await old.exists()) {
+        await old.delete();
+      }
+    } catch (_) {}
+  }
+
+  /// Closes and deletes the database files (logout / account deletion).
+  Future<void> deleteFiles() async {
+    await close();
+    final path = await dbPath('flowance.db');
+    for (final suffix in ['', '-wal', '-shm', '-journal']) {
+      final f = File('$path$suffix');
+      if (await f.exists()) await f.delete();
+    }
   }
 
   FutureOr<void> _onCreate(Database db, int version) async {

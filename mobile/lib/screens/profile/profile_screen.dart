@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -394,7 +395,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             'This action cannot be undone. All of your data on the server—including your account, expenses, income, budgets, notifications, and settings—will be permanently deleted.',
           ),
           const SizedBox(height: 16),
-          TextField(
+          TextField(inputFormatters: [LengthLimitingTextInputFormatter(10)],
             controller: _typed,
             enabled: !_isDeleting,
             autocorrect: false,
@@ -404,7 +405,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
             onChanged: (_) => setState(() => _error = null),
           ),
           const SizedBox(height: 12),
-          TextField(
+          TextField(inputFormatters: [LengthLimitingTextInputFormatter(128)],
             controller: _passwordController,
             obscureText: _obscurePassword,
             enabled: !_isDeleting,

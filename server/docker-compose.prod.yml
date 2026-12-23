@@ -1,25 +1,43 @@
+# Production. Secrets come from an untracked .env next to this file (compose fails fast if one is missing).
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } } # logs cannot fill the disk
+
 services:
   db:
-    image: postgres:15-alpine
+    <<: *hardening
+    image: postgres:15.14-alpine3.22
     container_name: flowance-db
-    restart: unless-stopped
+    # Only what the postgres entrypoint needs to chown the data dir and drop to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    mem_limit: 512m
+    pids_limit: 200
     environment:
       POSTGRES_USER: flowance
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: flowance
     volumes:
       - flowance_pg:/var/lib/postgresql/data
+    # No "ports": the database is reachable only from the server container over the compose network.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U flowance"]
+      test: ["CMD-SHELL", "pg_isready -U flowance -d flowance"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   server:
+    <<: *hardening
     build: .
     image: flowance-server
     container_name: flowance-server
-    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    mem_limit: 512m
+    pids_limit: 200
     ports:
       - "${BIND:-127.0.0.1}:3200:3000"
     environment:
@@ -28,14 +46,15 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       DB_USERNAME: flowance
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       DB_NAME: flowance
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       # Schema sync is off by default in production; set DB_SYNC=true in .env for the one deploy that changes the schema.
       DB_SYNC: ${DB_SYNC:-false}
+    # The image HEALTHCHECK (GET /health) applies here.
     depends_on:
       db:
         condition: service_healthy

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -409,7 +410,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
             child: Row(children: [
               Expanded(
-                child: TextField(
+                child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
                   controller: _searchCtl,
                   onChanged: _onSearch,
                   textInputAction: TextInputAction.search,

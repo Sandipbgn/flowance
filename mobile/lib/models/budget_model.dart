@@ -1,3 +1,4 @@
+import '../core/json_safe.dart';
 import 'expense_model.dart';
 
 class Budget {
@@ -28,16 +29,16 @@ class Budget {
   String get categoryKey => customCategory ?? category.name;
 
   factory Budget.fromJson(Map<String, dynamic> json) {
-    final (cat, custom) = Expense.parseCategory(json['category'] as String?);
+    final (cat, custom) = Expense.parseCategory(jStrOrNull(json['category']));
     return Budget(
-      id: json['id'],
-      amount: double.parse(json['amount'].toString()),
+      id: jStr(json['id']),
+      amount: jNum(json['amount']),
       category: cat,
       customCategory: custom,
-      month: json['month'],
-      year: json['year'],
-      createdAt: DateTime.parse(json['createdAt']),
-      updatedAt: DateTime.parse(json['updatedAt']),
+      month: jInt(json['month'], 1),
+      year: jInt(json['year'], DateTime.now().year),
+      createdAt: jDate(json['createdAt']),
+      updatedAt: jDate(json['updatedAt']),
     );
   }
 

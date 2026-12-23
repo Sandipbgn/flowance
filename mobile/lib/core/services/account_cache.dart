@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../json_safe.dart';
 import '../../models/account_model.dart';
+import 'secure_store.dart';
 import 'finance_api.dart';
 
 /// Accounts as last seen from the server. [asOf] is set only when they came from the cache (offline).
@@ -18,19 +20,18 @@ Future<AccountsResult> loadAccounts(FinanceApi api) async {
   try {
     final list = [for (final j in await api.accounts()) Account.fromJson(j)];
     try {
-      final p = await SharedPreferences.getInstance();
-      await p.setString(_kList, jsonEncode([for (final a in list) a.toJson()]));
-      await p.setString(_kAt, DateTime.now().toIso8601String());
+      // Account names and balances are financial data: secure storage, not SharedPreferences.
+      await secureStore.write(key: _kList, value: jsonEncode([for (final a in list) a.toJson()]));
+      await secureStore.write(key: _kAt, value: DateTime.now().toIso8601String());
     } catch (_) {}
     return AccountsResult(list);
   } catch (_) {
     try {
-      final p = await SharedPreferences.getInstance();
-      final raw = p.getString(_kList);
+      final raw = await secureStore.read(key: _kList);
       if (raw != null) {
         return AccountsResult(
-          [for (final j in (jsonDecode(raw) as List)) Account.fromJson(j as Map<String, dynamic>)],
-          DateTime.tryParse(p.getString(_kAt) ?? '') ?? DateTime.now(),
+          [for (final j in jList(jsonDecode(raw))) Account.fromJson(j)],
+          DateTime.tryParse(await secureStore.read(key: _kAt) ?? '') ?? DateTime.now(),
         );
       }
     } catch (_) {}

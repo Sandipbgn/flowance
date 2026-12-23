@@ -1,3 +1,4 @@
+import '../core/json_safe.dart';
 class SavingGoal {
   final String id;
   final String name;
@@ -24,15 +25,15 @@ class SavingGoal {
   // Factory constructor to create a SavingGoal from json data
   factory SavingGoal.fromJson(Map<String, dynamic> json) {
     return SavingGoal(
-      id: json['id'],
-      name: json['name'],
-      targetAmount: double.parse(json['targetAmount'].toString()),
-      currentAmount: double.parse(json['currentAmount'].toString()),
-      targetDate: DateTime.parse(json['targetDate']),
-      description: json['description'],
-      iconName: json['iconName'],
-      createdAt: DateTime.parse(json['createdAt']),
-      updatedAt: DateTime.parse(json['updatedAt']),
+      id: jStr(json['id']),
+      name: jStr(json['name']),
+      targetAmount: jNum(json['targetAmount']),
+      currentAmount: jNum(json['currentAmount']),
+      targetDate: jDate(json['targetDate']),
+      description: jStrOrNull(json['description']),
+      iconName: jStrOrNull(json['iconName']),
+      createdAt: jDate(json['createdAt']),
+      updatedAt: jDate(json['updatedAt']),
     );
   }
 

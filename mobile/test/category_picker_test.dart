@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/core/constants/app_theme.dart';
@@ -69,6 +70,7 @@ void main() {
 
   Future<_Api> pump(WidgetTester t, {double scale = 1, Size size = const Size(390, 844)}) async {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     t.view.physicalSize = size * 3;
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);

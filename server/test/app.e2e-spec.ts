@@ -8,7 +8,7 @@ import { configureApp, setupSwagger } from '../src/app.setup';
 describe('Flowance API (e2e)', () => {
   let app: INestApplication;
   const email = `a${Date.now()}@test.dev`;
-  const pw = 'password123';
+  const pw = 'Tr0ub4dor&3-xyz';
   let token: string, refreshToken: string, other: string;
   const auth = (t = token) => ({ Authorization: `Bearer ${t}` });
   const today = new Date().toISOString().slice(0, 10);

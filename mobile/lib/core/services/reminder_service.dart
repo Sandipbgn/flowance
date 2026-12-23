@@ -47,7 +47,9 @@ class ReminderService {
         'Add what you spent today so your budget stays accurate.',
         tz.TZDateTime.from(at, tz.UTC),
         const NotificationDetails(
-          android: AndroidNotificationDetails('daily_reminder', 'Daily reminder', channelDescription: 'A nightly nudge to log your spending'),
+          // private: on the lock screen Android shows only the app name, never the text (which has no amounts anyway)
+          android: AndroidNotificationDetails('daily_reminder', 'Daily reminder',
+              channelDescription: 'A nightly nudge to log your spending', visibility: NotificationVisibility.private),
           iOS: DarwinNotificationDetails(),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,

@@ -1,3 +1,4 @@
+import '../core/json_safe.dart';
 enum ExpenseCategory {
   housing,
   transportation,
@@ -58,20 +59,20 @@ class Expense {
 
   // Factory constructor to create an Expense from json data
   factory Expense.fromJson(Map<String, dynamic> json) {
-    final (cat, custom) = parseCategory(json['category'] as String?);
+    final (cat, custom) = parseCategory(jStrOrNull(json['category']));
     return Expense(
-      id: json['id'],
-      amount: double.parse(json['amount'].toString()),
-      description: json['description'],
+      id: jStr(json['id']),
+      amount: jNum(json['amount']),
+      description: jStr(json['description']),
       category: cat,
       customCategory: custom,
-      date: DateTime.parse(json['date']),
-      tags: json['tags'],
-      paymentMethod: json['paymentMethod'],
-      note: json['note'],
-      accountId: json['accountId'],
-      createdAt: DateTime.parse(json['createdAt']),
-      updatedAt: DateTime.parse(json['updatedAt']),
+      date: jDate(json['date']),
+      tags: jStrOrNull(json['tags']),
+      paymentMethod: jStrOrNull(json['paymentMethod']),
+      note: jStrOrNull(json['note']),
+      accountId: jStrOrNull(json['accountId']),
+      createdAt: jDate(json['createdAt']),
+      updatedAt: jDate(json['updatedAt']),
     );
   }
 

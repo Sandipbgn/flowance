@@ -1,3 +1,5 @@
+import '../core/json_safe.dart';
+
 class User {
   final String id;
   final String email;
@@ -29,18 +31,16 @@ class User {
   // Factory constructor to create a User from json data
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      id: json['id'] ?? '',
-      email: json['email'] ?? '',
-      firstName: json['firstName'] ?? '',
-      lastName: json['lastName'] ?? '',
-      phone: json['phone'] as String?,
-      profilePicture: json['profilePicture'],
-      profilePictureUrl: json['profilePictureUrl'],
-      isEmailVerified: json['isEmailVerified'] ?? false,
-      financialGoals: json['financialGoals'],
-      createdAt: json['createdAt'] != null
-          ? DateTime.parse(json['createdAt'])
-          : DateTime.now(),
+      id: jStr(json['id']),
+      email: jStr(json['email']),
+      firstName: jStr(json['firstName']),
+      lastName: jStr(json['lastName']),
+      phone: jStrOrNull(json['phone']),
+      profilePicture: jStrOrNull(json['profilePicture']),
+      profilePictureUrl: jStrOrNull(json['profilePictureUrl']),
+      isEmailVerified: json['isEmailVerified'] == true,
+      financialGoals: jObj(json['financialGoals']),
+      createdAt: json['createdAt'] != null ? jDate(json['createdAt']) : DateTime.now(),
     );
   }
 

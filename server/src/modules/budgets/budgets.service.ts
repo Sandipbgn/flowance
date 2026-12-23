@@ -6,6 +6,9 @@ import { Expense } from '../expenses/entities/expense.entity';
 import { BudgetFilterDto, CreateBudgetDto, UpdateBudgetDto } from './dto/budget.dto';
 import { CatalogService } from '../catalog/catalog.service';
 import { monthRange } from '../../common/period';
+import { assertRange } from '../../common/date-range';
+import { page } from '../../common/dto/pagination.dto';
+import { fromCents, percent, toCents } from '../../common/money';
 
 export type BudgetWithUsage = Budget & { spent: number; remaining: number; percentUsed: number };
 
@@ -30,6 +33,7 @@ export class BudgetsService implements OnModuleInit {
     if (dto.startDate || dto.endDate) {
       if (!dto.startDate || !dto.endDate) throw new BadRequestException('startDate and endDate go together');
       if (dto.endDate < dto.startDate) throw new BadRequestException('endDate must not be before startDate');
+      assertRange(dto.startDate, dto.endDate, 'budget period');
       const [year, month] = dto.startDate.split('-').map(Number);
       return { month, year, startDate: dto.startDate, endDate: dto.endDate };
     }
@@ -38,22 +42,23 @@ export class BudgetsService implements OnModuleInit {
     return { month: dto.month, year: dto.year, startDate: start, endDate: end };
   }
 
-  /** Adds spent / remaining / percentUsed, computed from the month's expenses. */
-  // ponytail: one SUM query per budget; batch by month if users hold hundreds of budgets.
+  /** Adds spent / remaining / percentUsed. One SQL statement for all budgets; sums are Postgres numeric, scoped to the user on both sides of the join. */
   async withUsage(userId: string, budgets: Budget[]): Promise<BudgetWithUsage[]> {
-    return Promise.all(
-      budgets.map(async (b) => {
-        const { start, end } = { start: b.startDate, end: b.endDate };
-        const qb = this.expenses
-          .createQueryBuilder('e')
-          .select('COALESCE(SUM(e.amount), 0)', 'sum')
-          .where('e.userId = :userId AND e.date BETWEEN :start AND :end', { userId, start, end });
-        if (b.category) qb.andWhere('e.category = :c', { c: b.category });
-        const spent = Number((await qb.getRawOne()).sum);
-        const percentUsed = b.amount > 0 ? Math.round((spent / b.amount) * 10000) / 100 : 0;
-        return Object.assign(b, { spent, remaining: b.amount - spent, percentUsed });
-      }),
+    if (!budgets.length) return [];
+    const rows: { id: string; spent: string }[] = await this.repo.query(
+      `SELECT b.id, COALESCE(SUM(e.amount), 0)::text AS spent
+         FROM budgets b
+         LEFT JOIN expenses e ON e."userId" = b."userId" AND e.date BETWEEN b."startDate" AND b."endDate"
+                             AND (b.category IS NULL OR e.category = b.category)
+        WHERE b."userId" = $1 AND b.id = ANY($2::uuid[])
+        GROUP BY b.id`,
+      [userId, budgets.map((b) => b.id)],
     );
+    const spentBy = new Map(rows.map((r) => [r.id, toCents(r.spent)]));
+    return budgets.map((b) => {
+      const spent = spentBy.get(b.id) ?? 0;
+      return Object.assign(b, { spent: fromCents(spent), remaining: fromCents(toCents(b.amount) - spent), percentUsed: percent(spent, toCents(b.amount)) });
+    });
   }
 
   private async checkCategory(userId: string, category?: string | null) {
@@ -89,7 +94,7 @@ export class BudgetsService implements OnModuleInit {
       where.startDate = LessThanOrEqual(`${f.year}-12-31`);
       where.endDate = MoreThanOrEqual(`${f.year}-01-01`);
     }
-    return this.withUsage(userId, await this.repo.find({ where, order: { year: 'DESC', month: 'DESC' } }));
+    return this.withUsage(userId, await this.repo.find({ where, order: { year: 'DESC', month: 'DESC', createdAt: 'DESC', id: 'ASC' }, ...page(f) }));
   }
 
   private async get(userId: string, id: string) {

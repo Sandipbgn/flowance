@@ -1,22 +1,41 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'dart:async';
 import 'dart:convert';
 import 'package:logging/logging.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../constants/api_constants.dart';
+import '../json_safe.dart';
 import '../../models/user_model.dart';
+import 'local_wipe.dart';
+import 'secure_http.dart';
+import 'secure_store.dart';
 
+/// Session handling. All traffic goes through [SecureHttp]; login, register, refresh and logout
+/// are never auto-retried (see docs/decisions/phase2-mobile.md M2).
 class AuthService extends ChangeNotifier {
   static final _logger = Logger('AuthService');
-  // Tokens live in the Keychain / Android Keystore, never in plain SharedPreferences.
-  static const _secure = FlutterSecureStorage();
+  static const _networkError = 'Could not reach the server. Check your connection and try again.';
+
+  final SecureHttp http;
+
+  /// Called whenever the session ends; wipes everything stored on the device.
+  final Future<void> Function() onSignedOut;
+
+  AuthService({SecureHttp? http, Future<void> Function()? onSignedOut})
+      : http = http ?? SecureHttp(),
+        onSignedOut = onSignedOut ?? wipeLocalData {
+    ready; // start loading
+  }
 
   User? _currentUser;
   String? _token;
   String? _refreshToken;
   bool _isLoading = false;
+  Future<bool>? _refreshing;
+
+  /// True after the server rejected our refresh token (expired / revoked / reused). The app shell
+  /// shows Login, then calls [ackSessionEnded].
+  bool sessionEnded = false;
 
   User? get currentUser => _currentUser;
   String? get token => _token;
@@ -28,7 +47,8 @@ class AuthService extends ChangeNotifier {
 
   String? _message(String body) {
     try {
-      final m = json.decode(body)['message'];
+      final m = (json.decode(body) as Map)['message'];
+      if (m == null) return null;
       return m is List ? m.join(', ') : '$m';
     } catch (_) {
       return null;
@@ -39,33 +59,25 @@ class AuthService extends ChangeNotifier {
   /// so the app opens on Home, not on Login, for a signed-in user.
   late final Future<void> ready = _loadUserFromStorage();
 
-  AuthService() {
-    ready; // start loading
-  }
-
   Future<void> _loadUserFromStorage() async {
     _isLoading = true;
     notifyListeners();
-
     try {
+      // Older versions kept tokens and the profile (PII) in SharedPreferences: move, then delete.
       final prefs = await SharedPreferences.getInstance();
-      var token = await _secure.read(key: 'token');
-      var refresh = await _secure.read(key: 'refreshToken');
-      // One-time move of tokens that older versions kept in SharedPreferences.
-      if (token == null && prefs.getString('token') != null) {
-        token = prefs.getString('token');
-        refresh = prefs.getString('refreshToken');
-        await _secure.write(key: 'token', value: token);
-        if (refresh != null) await _secure.write(key: 'refreshToken', value: refresh);
+      for (final k in ['token', 'refreshToken', 'user']) {
+        final old = prefs.getString(k);
+        if (old != null && await secureStore.read(key: k) == null) await secureStore.write(key: k, value: old);
+        await prefs.remove(k);
       }
-      await prefs.remove('token');
-      await prefs.remove('refreshToken');
-      final userJson = prefs.getString('user');
-
-      if (token != null && userJson != null) {
+      final token = await secureStore.read(key: 'token');
+      final refresh = await secureStore.read(key: 'refreshToken');
+      final userJson = await secureStore.read(key: 'user');
+      final user = userJson == null ? null : jObj(json.decode(userJson));
+      if (token != null && user != null) {
         _token = token;
         _refreshToken = refresh;
-        _currentUser = User.fromJson(json.decode(userJson));
+        _currentUser = User.fromJson(user);
       }
     } catch (e) {
       _logger.severe('Error loading user from storage', e);
@@ -76,18 +88,56 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> _saveUserToStorage() async {
-    final prefs = await SharedPreferences.getInstance();
-
     if (_token != null && _currentUser != null) {
-      await _secure.write(key: 'token', value: _token);
-      if (_refreshToken != null) {
-        await _secure.write(key: 'refreshToken', value: _refreshToken);
-      }
-      await prefs.setString('user', json.encode(_currentUser!.toJson()));
+      await secureStore.write(key: 'token', value: _token);
+      if (_refreshToken != null) await secureStore.write(key: 'refreshToken', value: _refreshToken);
+      await secureStore.write(key: 'user', value: json.encode(_currentUser!.toJson()));
     } else {
-      await _secure.delete(key: 'token');
-      await _secure.delete(key: 'refreshToken');
-      await prefs.remove('user');
+      await secureStore.delete(key: 'token');
+      await secureStore.delete(key: 'refreshToken');
+      await secureStore.delete(key: 'user');
+    }
+  }
+
+  /// Reads {token, refreshToken, user} out of an auth response; null if it is not shaped like one.
+  bool _adoptSession(String body) {
+    final data = jObj(json.decode(body));
+    final token = data?['token'], user = jObj(data?['user']);
+    if (token is! String || token.isEmpty || user == null) return false;
+    _token = token;
+    final r = data!['refreshToken'];
+    _refreshToken = r is String ? r : null;
+    _currentUser = User.fromJson(user);
+    return true;
+  }
+
+  Future<Map<String, dynamic>?> _authCall(String path, Map<String, Object?> body, String what) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final res = await http.send('POST', path, body: json.encode(body));
+      _logger.info('$what response status: ${res.statusCode}');
+      if (res.statusCode == 201) {
+        try {
+          if (_adoptSession(res.body)) {
+            await _saveUserToStorage();
+            return {'success': true};
+          }
+        } catch (_) {}
+        _token = _refreshToken = null;
+        _currentUser = null;
+        return {'success': false, 'error': '$what succeeded but the response was not understood', 'statusCode': res.statusCode};
+      }
+      return {'success': false, 'error': _message(res.body) ?? '$what failed', 'statusCode': res.statusCode};
+    } on StateError catch (e) {
+      _logger.severe('$what blocked: ${e.message}');
+      return {'success': false, 'error': 'The app is not configured for a secure connection.', 'statusCode': 0};
+    } catch (e) {
+      _logger.warning('$what network error: ${e.runtimeType}');
+      return {'success': false, 'error': _networkError, 'statusCode': 0};
+    } finally {
+      _isLoading = false;
+      notifyListeners();
     }
   }
 
@@ -97,165 +147,46 @@ class AuthService extends ChangeNotifier {
     required String email,
     required String password,
     required bool dataPrivacyConsent,
-  }) async {
-    _isLoading = true;
-    notifyListeners();
+  }) =>
+      _authCall(
+          '/auth/register',
+          {
+            'firstName': firstName,
+            'lastName': lastName,
+            'email': email,
+            'password': password,
+            'dataPrivacyConsent': dataPrivacyConsent,
+          },
+          'Registration');
 
-    try {
-      final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}/auth/register'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'firstName': firstName,
-          'lastName': lastName,
-          'email': email,
-          'password': password,
-          'dataPrivacyConsent': dataPrivacyConsent,
-        }),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      _logger.info('Registration response status: ${response.statusCode}');
-
-      if (response.statusCode == 201) {
-        try {
-          final data = json.decode(response.body);
-          _token = data['token'];
-          _refreshToken = data['refreshToken'];
-          _currentUser = User.fromJson(data['user']);
-          await _saveUserToStorage();
-          return {'success': true};
-        } catch (e) {
-          _logger.severe('Error parsing successful registration response', e);
-          return {
-            'success': false,
-            'error': 'Registration successful but failed to parse response',
-            'statusCode': response.statusCode,
-          };
-        }
-      } else {
-        try {
-          final errorData = json.decode(response.body);
-          _logger.warning('Registration failed with error: $errorData');
-          return {
-            'success': false,
-            'error': errorData['message'] ?? 'Registration failed',
-            'statusCode': response.statusCode,
-          };
-        } catch (e) {
-          _logger.warning(
-              'Registration failed - could not parse error response', e);
-          return {
-            'success': false,
-            'error': 'Registration failed',
-            'statusCode': response.statusCode,
-          };
-        }
-      }
-    } catch (e) {
-      _logger.severe('Registration network error', e);
-      return {
-        'success': false,
-        'error': 'Network error: $e',
-        'statusCode': 0,
-      };
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+  Future<Map<String, dynamic>?> login({required String email, required String password}) async {
+    final r = await _authCall('/auth/login', {'email': email, 'password': password}, 'Login');
+    if (r?['success'] == true && _currentUser != null && !_currentUser!.isEmailVerified) {
+      // TODO: Remove this bypass once email verification is properly implemented
+      _currentUser = _currentUser!.copyWith(isEmailVerified: true);
+      await _saveUserToStorage();
     }
+    return r;
   }
 
-  Future<Map<String, dynamic>?> login({
-    required String email,
-    required String password,
-  }) async {
+  /// Ends the session and wipes everything on the device (DB, tokens, caches, temp files).
+  /// [tellServer] false when the server already ended it (refresh rejected).
+  Future<void> logout({bool tellServer = true}) async {
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}/auth/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'email': email,
-          'password': password,
-        }),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      _logger.info('Login response status: ${response.statusCode}');
-
-      if (response.statusCode == 201) {
-        try {
-          final data = json.decode(response.body);
-          _token = data['token'];
-          _refreshToken = data['refreshToken'];
-          _currentUser = User.fromJson(data['user']);
-
-          // TODO: Remove this bypass once email verification is properly implemented
-          if (_currentUser != null && !_currentUser!.isEmailVerified) {
-            _logger.warning(
-                'Bypassing email verification check for user: ${_currentUser!.email}');
-            _currentUser = _currentUser!.copyWith(isEmailVerified: true);
-          }
-
-          await _saveUserToStorage();
-          return {'success': true};
-        } catch (e) {
-          _logger.severe('Error parsing successful login response', e);
-          return {
-            'success': false,
-            'error': 'Login successful but failed to parse response',
-            'statusCode': response.statusCode,
-          };
-        }
-      } else {
-        try {
-          final errorData = json.decode(response.body);
-          _logger.warning('Login failed with error: $errorData');
-          return {
-            'success': false,
-            'error': errorData['message'] ?? 'Login failed',
-            'statusCode': response.statusCode,
-          };
-        } catch (e) {
-          _logger.warning('Login failed - could not parse error response', e);
-          return {
-            'success': false,
-            'error': 'Login failed',
-            'statusCode': response.statusCode,
-          };
-        }
-      }
-    } catch (e) {
-      _logger.severe('Login network error', e);
-      return {
-        'success': false,
-        'error': 'Network error: $e',
-        'statusCode': 0,
-      };
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> logout() async {
-    _isLoading = true;
-    notifyListeners();
-
-    try {
-      if (_token != null) {
-        // Best effort: revokes this account's tokens on the server. Offline logout still works locally.
-        try {
-          await http
-              .post(Uri.parse('${ApiConstants.baseUrl}/auth/logout'),
-                  headers: {'Authorization': 'Bearer $_token'})
-              .timeout(const Duration(seconds: 5));
-        } catch (_) {}
-      }
+      final t = _token;
       _token = null;
       _refreshToken = null;
       _currentUser = null;
-      await _saveUserToStorage();
+      if (t != null && tellServer) {
+        // Best effort: revokes this account's tokens on the server. Offline logout still works locally.
+        try {
+          await http.send('POST', '/auth/logout', token: t, timeout: const Duration(seconds: 5));
+        } catch (_) {}
+      }
+      await _saveUserToStorage(); // clears token, refresh token and cached profile first
+      await onSignedOut();
     } catch (e) {
       _logger.severe('Logout error', e);
     } finally {
@@ -264,42 +195,38 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool> updateProfile({
-    String? firstName,
-    String? lastName,
-    String? phone,
-  }) async {
+  void ackSessionEnded() => sessionEnded = false;
+
+  Future<bool> _authedJson(String method, String path, Map<String, Object?>? body, void Function(String) onOk) async {
+    final res = await http.send(method, path, token: _token, body: body == null ? null : json.encode(body));
+    if (res.statusCode == 200) {
+      onOk(res.body);
+      return true;
+    }
+    lastError = _message(res.body);
+    return false;
+  }
+
+  Future<bool> updateProfile({String? firstName, String? lastName, String? phone}) async {
     if (_token == null) return false;
     lastError = null;
-
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}/users/profile'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
-        body: json.encode({
-          if (firstName != null) 'firstName': firstName,
-          if (lastName != null) 'lastName': lastName,
-          if (phone != null) 'phone': phone,
-        }),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        _currentUser = User.fromJson(data);
+      final body = {
+        if (firstName != null) 'firstName': firstName,
+        if (lastName != null) 'lastName': lastName,
+        if (phone != null) 'phone': phone,
+      };
+      final user = <User>[];
+      final ok = await _authedJson('PUT', '/users/profile', body, (b) => user.add(User.fromJson(jObj(json.decode(b)) ?? {})));
+      if (ok) {
+        _currentUser = user.first;
         await _saveUserToStorage();
-        return true;
-      } else {
-        lastError = _message(response.body);
-        return false;
       }
+      return ok;
     } catch (e) {
-      _logger.severe('Update profile error', e);
+      _logger.warning('Update profile error: ${e.runtimeType}');
       return false;
     } finally {
       _isLoading = false;
@@ -307,33 +234,15 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool> updatePassword({
-    required String currentPassword,
-    required String newPassword,
-  }) async {
+  Future<bool> updatePassword({required String currentPassword, required String newPassword}) async {
     if (_token == null) return false;
     lastError = null;
-
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}/users/password'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
-        body: json.encode({
-          'currentPassword': currentPassword,
-          'newPassword': newPassword,
-        }),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      if (response.statusCode != 200) lastError = _message(response.body);
-      return response.statusCode == 200;
+      return await _authedJson('PUT', '/users/password', {'currentPassword': currentPassword, 'newPassword': newPassword}, (_) {});
     } catch (e) {
-      _logger.severe('Update password error', e);
+      _logger.warning('Update password error: ${e.runtimeType}');
       return false;
     } finally {
       _isLoading = false;
@@ -343,30 +252,18 @@ class AuthService extends ChangeNotifier {
 
   Future<bool> updateFinancialGoals(Map<String, dynamic> financialGoals) async {
     if (_token == null) return false;
-
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await http.put(
-        Uri.parse('${ApiConstants.baseUrl}/users/financial-goals'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
-        body: json.encode(financialGoals),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        _currentUser = User.fromJson(data);
+      final user = <User>[];
+      final ok = await _authedJson('PUT', '/users/financial-goals', financialGoals, (b) => user.add(User.fromJson(jObj(json.decode(b)) ?? {})));
+      if (ok) {
+        _currentUser = user.first;
         await _saveUserToStorage();
-        return true;
-      } else {
-        return false;
       }
+      return ok;
     } catch (e) {
-      _logger.severe('Update financial goals error', e);
+      _logger.warning('Update financial goals error: ${e.runtimeType}');
       return false;
     } finally {
       _isLoading = false;
@@ -375,13 +272,9 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> checkAuthStatus() async {
-    if (_token != null) {
-      return true;
-    }
-
+    if (_token != null) return true;
     try {
-      final token = await _secure.read(key: 'token');
-
+      final token = await secureStore.read(key: 'token');
       if (token != null) {
         _token = token;
         return true;
@@ -393,80 +286,73 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  /// Exchanges the stored refresh token for a new access token.
-  /// Returns false (and logs the user out) if the refresh token is no longer valid.
-  Future<bool> refreshSession() async {
+  /// Exchanges the refresh token for a new access token. Single-flight: concurrent callers share
+  /// one request. [staleToken] is the access token the caller's request used; if the token has
+  /// already changed since, someone else refreshed and we just say yes.
+  /// A refresh the server rejects (expired / revoked / reused) ends the session and wipes the device.
+  Future<bool> refreshSession({String? staleToken}) {
+    if (staleToken != null && _token != null && _token != staleToken) return Future.value(true);
+    return _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+  }
+
+  Future<bool> _endSession() async {
+    sessionEnded = true;
+    await logout(tellServer: false);
+    return false;
+  }
+
+  Future<bool> _doRefresh() async {
     final refresh = _refreshToken;
-    if (refresh == null) return false;
+    if (refresh == null) return _token == null ? Future.value(false) : _endSession();
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.refreshToken}'),
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({'refreshToken': refresh}),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final data = json.decode(response.body);
-        _token = data['token'];
-        _refreshToken = data['refreshToken'] ?? refresh;
+      final res = await http.send('POST', '/auth/refresh', body: json.encode({'refreshToken': refresh}));
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        final data = jObj(json.decode(res.body));
+        final t = data?['token'];
+        if (t is! String || t.isEmpty) return false;
+        _token = t;
+        final r = data!['refreshToken'];
+        _refreshToken = r is String ? r : refresh;
         await _saveUserToStorage();
         notifyListeners();
         return true;
       }
-      if (response.statusCode == 401) await logout();
+      if (res.statusCode == 401 || res.statusCode == 403) return _endSession();
       return false;
     } catch (e) {
-      _logger.warning('Token refresh failed (offline?)', e);
+      _logger.warning('Token refresh failed (offline?): ${e.runtimeType}');
       return false; // keep the session; the user may just be offline
     }
   }
 
-  /// Permanently deletes the account on the server, then clears local session data.
+  /// Permanently deletes the account on the server, then wipes the device.
   Future<Map<String, dynamic>> deleteAccount(String password) async {
     if (_token == null) return {'success': false, 'error': 'Not signed in'};
     try {
-      final response = await http.delete(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.deleteAccount}'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_token',
-        },
-        body: json.encode({'password': password}),
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-      if (response.statusCode == 204) {
-        await logout();
+      final res = await http.send('DELETE', '/users/account', token: _token, body: json.encode({'password': password}));
+      if (res.statusCode == 204) {
+        await logout(tellServer: false);
         return {'success': true};
       }
-      final err = json.decode(response.body);
-      return {'success': false, 'error': err['message'] ?? 'Could not delete account'};
+      return {'success': false, 'error': _message(res.body) ?? 'Could not delete account'};
     } catch (e) {
-      return {'success': false, 'error': 'Network error: $e'};
+      return {'success': false, 'error': _networkError};
     }
   }
 
   Future<User?> getUserProfile() async {
     if (_token == null) return null;
-
     _isLoading = true;
     notifyListeners();
-
     try {
-      final response = await http.get(
-        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.user}'),
-        headers: {
-          'Authorization': 'Bearer $_token',
-        },
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        _currentUser = User.fromJson(data);
-        await _saveUserToStorage();
-        return _currentUser;
-      } else {
-        return null;
-      }
+      final res = await http.send('GET', '/users/profile', token: _token);
+      final data = res.statusCode == 200 ? jObj(json.decode(res.body)) : null;
+      if (data == null) return null;
+      _currentUser = User.fromJson(data);
+      await _saveUserToStorage();
+      return _currentUser;
     } catch (e) {
-      _logger.severe('Get user profile error', e);
+      _logger.warning('Get user profile error: ${e.runtimeType}');
       return null;
     } finally {
       _isLoading = false;

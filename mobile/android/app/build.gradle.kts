@@ -32,7 +32,7 @@ android {
     defaultConfig {
         // Before publishing to the Play Store pick a final id (changing it later installs as a new app).
         applicationId = "com.example.flowance"
-        minSdk = flutter.minSdkVersion
+        minSdk = 23 // EncryptedSharedPreferences (flutter_secure_storage) needs API 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

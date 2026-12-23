@@ -18,7 +18,7 @@ export class Income {
   category: string;
 
   @Column({ type: 'date' })
-  date: Date;
+  date: string;
 
   @Column({ type: 'varchar', nullable: true })
   receivingMethod?: string;

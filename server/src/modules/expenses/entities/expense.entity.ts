@@ -18,7 +18,7 @@ export class Expense {
   category: string;
 
   @Column({ type: 'date' })
-  date: Date;
+  date: string;
 
   @Column({ type: 'varchar', nullable: true })
   paymentMethod?: string;

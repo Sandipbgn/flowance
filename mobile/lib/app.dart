@@ -9,12 +9,23 @@ import 'widgets/app_lock_gate.dart';
 class FlowanceApp extends StatelessWidget {
   const FlowanceApp({super.key});
 
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     final authService = Provider.of<AuthService>(context);
     final prefs = Provider.of<PreferencesService>(context);
 
+    // The server ended the session (refresh token expired / revoked / reused): back to Login.
+    if (authService.sessionEnded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        authService.ackSessionEnded();
+        navigatorKey.currentState?.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+      });
+    }
+
     return MaterialApp(
+      navigatorKey: navigatorKey,
       title: 'Flowance',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

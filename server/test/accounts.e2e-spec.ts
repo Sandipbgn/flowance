@@ -11,7 +11,7 @@ describe('Accounts, transfers, currencies (e2e)', () => {
   const http = () => request(app.getHttpServer());
   const H = (t: string) => ({ Authorization: `Bearer ${t}` });
   const reg = async (p: string) =>
-    (await http().post('/auth/register').send({ email: `${p}${Date.now()}@test.dev`, firstName: 'T', lastName: 'U', password: 'password123', dataPrivacyConsent: true }).expect(201)).body.token as string;
+    (await http().post('/auth/register').send({ email: `${p}${Date.now()}@test.dev`, firstName: 'T', lastName: 'U', password: 'Tr0ub4dor&3-xyz', dataPrivacyConsent: true }).expect(201)).body.token as string;
   const acct = async (t: string, name: string, openingBalance?: number) =>
     (await http().post('/accounts').set(H(t)).send({ name, type: 'bank', openingBalance }).expect(201)).body;
 

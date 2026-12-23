@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
@@ -44,6 +45,7 @@ Expense exp(String id, double a, String desc, String cat, DateTime d) => Expense
 
 Widget host(List<Expense> items) {
   SharedPreferences.setMockInitialValues({});
+  FlutterSecureStorage.setMockInitialValues({});
   final api = FakeApi();
   return MultiProvider(
     providers: [

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
@@ -55,7 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const Text('Welcome back', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
             const SizedBox(height: 16),
             if (_error != null) AuthErrorBanner(_error!),
-            TextFormField(
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(254)],
               controller: _email,
               enabled: !_busy,
               keyboardType: TextInputType.emailAddress,

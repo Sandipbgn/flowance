@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_theme.dart';
 import '../core/services/app_lock_service.dart';
@@ -15,6 +16,9 @@ class AppLockGate extends StatefulWidget {
 
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   bool _prompted = false;
+  bool _covered = false; // iOS/Android task-switcher snapshot cover
+  bool? _secure;
+  static const _privacy = MethodChannel('flowance/privacy');
 
   @override
   void initState() {
@@ -33,6 +37,9 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     final lock = context.read<AppLockService>();
     if (state == AppLifecycleState.paused) lock.onPaused();
     if (state == AppLifecycleState.resumed) lock.onResumed();
+    // `inactive` comes right before the OS takes the app-switcher snapshot: hide the content first.
+    final cover = lock.enabled && state != AppLifecycleState.resumed;
+    if (cover != _covered) setState(() => _covered = cover);
   }
 
   @override
@@ -44,10 +51,15 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) => lock.unlock());
     }
     if (!lock.locked) _prompted = false;
+    // Android: FLAG_SECURE hides the recents thumbnail and blocks screenshots while the lock is on.
+    if (_secure != lock.enabled) {
+      _secure = lock.enabled;
+      _privacy.invokeMethod<void>('setSecure', lock.enabled).catchError((_) {}); // no channel in tests / on iOS
+    }
 
     return Stack(children: [
       widget.child,
-      if (lock.locked)
+      if (lock.locked || _covered)
         Positioned.fill(
           child: Material(
             color: AppTheme.indigo,
@@ -60,7 +72,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
                   const SizedBox(height: 6),
                   const Text('Unlock to see your money', style: TextStyle(color: Colors.white, fontSize: 14)),
                   const SizedBox(height: 28),
-                  ElevatedButton(
+                  if (lock.locked) ElevatedButton(
                     onPressed: lock.unlock,
                     style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppTheme.indigo),
                     child: const Text('Unlock'),

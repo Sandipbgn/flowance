@@ -8,6 +8,7 @@ import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { periodRange } from '../../common/period';
+import { PaginationDto, page } from '../../common/dto/pagination.dto';
 
 @Injectable()
 export class NotificationsService {
@@ -52,11 +53,12 @@ export class NotificationsService {
     if (rows.length) await this.repo.createQueryBuilder().insert().values(rows as QueryDeepPartialEntity<Notification>[]).orIgnore().execute();
   }
 
-  async list(userId: string, unreadOnly = false) {
+  async list(userId: string, unreadOnly = false, p: PaginationDto = {}) {
     await this.generateFor(userId);
     return this.repo.find({
       where: { userId, ...(unreadOnly ? { readAt: IsNull() } : {}) },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'ASC' },
+      ...page(p),
     });
   }
 

@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Request } from '@nestjs/common';
+import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { ApiNotFoundResponse, ApiTags } from '@nestjs/swagger';
 import { Protected } from '../../common/protected.decorator';
 import { TransfersService } from './transfers.service';
@@ -17,6 +18,7 @@ export class TransfersController {
   }
 
   @Post()
+  @Idempotent()
   create(@Request() req, @Body() dto: CreateTransferDto) {
     return this.service.create(req.user.id, dto);
   }

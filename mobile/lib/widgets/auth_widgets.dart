@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_theme.dart';
 import 'ui.dart';
@@ -98,6 +99,7 @@ class _PasswordFieldState extends State<PasswordField> {
   Widget build(BuildContext context) => TextFormField(
         controller: widget.controller,
         obscureText: _hide,
+        inputFormatters: [LengthLimitingTextInputFormatter(128)],
         enabled: widget.enabled,
         textInputAction: widget.action,
         autofillHints: widget.autofill,

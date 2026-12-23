@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_theme.dart';
 import '../core/constants/currencies.dart';
@@ -115,7 +116,7 @@ class _CurrencySheetState extends State<_CurrencySheet> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: TextField(
+          child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
             autofocus: true,
             decoration: const InputDecoration(hintText: 'Search by code, symbol or name', prefixIcon: Icon(Icons.search)),
             onChanged: (v) => setState(() => _q = v),

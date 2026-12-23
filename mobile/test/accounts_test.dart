@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
@@ -122,7 +123,10 @@ void main() {
   });
 
   group('Transfer mode', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+    });
 
     testWidgets('with no accounts, shows a prompt and cannot save', (t) async {
       await t.pumpWidget(host(_Api([])));

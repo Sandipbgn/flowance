@@ -47,7 +47,7 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- Dev: the API runs over plain http on the local network. Replace with https before release. -->
+		<!-- Dev only: lets the app reach a plain-http API on the local network. Release builds refuse http in code (SecureHttp). -->
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
@@ -55,7 +55,5 @@
 	<string>Flowance connects to your Flowance server on the local network.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Flowance uses Face ID to unlock the app when you turn on app lock.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a profile picture.</string>
 </dict>
 </plist>

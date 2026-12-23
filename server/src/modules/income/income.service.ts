@@ -5,6 +5,7 @@ import { Income } from './entities/income.entity';
 import { CreateIncomeDto, IncomeFilterDto, UpdateIncomeDto } from './dto/income.dto';
 import { AccountsService } from '../accounts/accounts.service';
 import { CatalogService } from '../catalog/catalog.service';
+import { page } from '../../common/dto/pagination.dto';
 import { transactionWhere } from '../../common/transaction-filter';
 
 @Injectable()
@@ -29,7 +30,8 @@ export class IncomeService {
   findAll(userId: string, f: IncomeFilterDto = {}) {
     return this.repo.find({
       where: transactionWhere<Income>(userId, f, f.receivingMethod ? { receivingMethod: f.receivingMethod } : {}),
-      order: { date: 'DESC', createdAt: 'DESC' },
+      order: { date: 'DESC', createdAt: 'DESC', id: 'ASC' },
+      ...page(f),
     });
   }
 

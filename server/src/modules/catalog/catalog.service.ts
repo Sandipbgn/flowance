@@ -11,6 +11,7 @@ const DEFAULT_CATEGORIES: Record<CategoryType, string[]> = {
     'personal', 'entertainment', 'education', 'savings', 'debt', 'other'],
   income: ['salary', 'business', 'freelance', 'investment', 'gift', 'other'],
 };
+const MAX_CATEGORIES = 200, MAX_METHODS = 50;
 const DEFAULT_METHODS = ['cash', 'card', 'bank transfer', 'mobile wallet'];
 
 @Injectable()
@@ -43,6 +44,7 @@ export class CatalogService implements OnModuleInit {
 
   async createCategory(userId: string, dto: CreateCategoryDto) {
     const name = dto.name.trim().toLowerCase();
+    if ((await this.categories.countBy({ userId })) >= MAX_CATEGORIES) throw new BadRequestException(`At most ${MAX_CATEGORIES} custom categories`);
     const dup = await this.categories.findOne({
       where: [{ userId: IsNull(), name, type: dto.type }, { userId, name, type: dto.type }],
     });
@@ -69,6 +71,7 @@ export class CatalogService implements OnModuleInit {
 
   async createMethod(userId: string, dto: CreatePaymentMethodDto) {
     const name = dto.name.trim().toLowerCase();
+    if ((await this.methods.countBy({ userId })) >= MAX_METHODS) throw new BadRequestException(`At most ${MAX_METHODS} custom payment methods`);
     if (await this.methods.exists({ where: [{ userId: IsNull(), name }, { userId, name }] })) {
       throw new ConflictException('Payment method already exists');
     }

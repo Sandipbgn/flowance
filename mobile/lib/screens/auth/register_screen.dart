@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
@@ -83,7 +84,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const Text('Create your account', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
             const SizedBox(height: 16),
             if (_error != null) AuthErrorBanner(_error!),
-            TextFormField(
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)],
               controller: _first,
               enabled: !_busy,
               textInputAction: next,
@@ -95,7 +96,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               validator: (v) => _required(v, 'first name'),
             ),
             const SizedBox(height: 16),
-            TextFormField(
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)],
               controller: _last,
               enabled: !_busy,
               textInputAction: next,
@@ -107,7 +108,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               validator: (v) => _required(v, 'last name'),
             ),
             const SizedBox(height: 16),
-            TextFormField(
+            TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(254)],
               controller: _email,
               enabled: !_busy,
               keyboardType: TextInputType.emailAddress,

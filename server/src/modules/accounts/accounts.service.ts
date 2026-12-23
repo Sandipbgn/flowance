@@ -4,6 +4,8 @@ import { Repository } from 'typeorm';
 import { Account } from './entities/account.entity';
 import { CreateAccountDto, UpdateAccountDto } from './dto/account.dto';
 
+const MAX_ACCOUNTS = 50;
+
 // balance = opening + income - expense + transfers in - transfers out, summed in Postgres numeric (exact), every subquery scoped to the user.
 const SELECT = `
   SELECT a.id, a.name, a.type, a.archived, a."openingBalance"::text AS "openingBalance",
@@ -47,6 +49,7 @@ export class AccountsService {
   }
 
   async create(userId: string, dto: CreateAccountDto) {
+    if ((await this.repo.countBy({ userId })) >= MAX_ACCOUNTS) throw new BadRequestException(`At most ${MAX_ACCOUNTS} accounts`);
     await this.assertNameFree(userId, dto.name);
     const a = await this.repo.save(this.repo.create({ ...dto, userId }));
     return this.findOne(userId, a.id);

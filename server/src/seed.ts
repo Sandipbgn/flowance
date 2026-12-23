@@ -46,7 +46,7 @@ async function main() {
     const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo + 1, 0)).getUTCDate();
     let d = Math.min(dom, last);
     if (monthsAgo === 0) d = Math.min(d, now.getUTCDate());
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, d));
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, d)).toISOString().slice(0, 10);
   };
 
   // Amounts are in NPR (rupees): base figures x K.

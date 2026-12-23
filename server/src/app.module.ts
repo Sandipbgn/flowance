@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { UserThrottlerGuard } from './common/security/user-throttler.guard';
+import { IdempotencyModule } from './common/idempotency/idempotency.module';
 import { ClassSerializerInterceptor } from '@nestjs/common';
 
 import { AppController } from './app.controller';
@@ -26,9 +28,11 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
       isGlobal: true,
     }),
     ScheduleModule.forRoot(),
-    // 120 requests/minute per IP for everything; login/register are tighter (see AuthController).
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: process.env.NODE_ENV === 'test' ? 100000 : 120 }]),
+    // 120 requests/minute per user (or per IP when anonymous); login/register are tighter (see AuthController).
+    // THROTTLE_LIMIT overrides (tests).
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: Number(process.env.THROTTLE_LIMIT) || (process.env.NODE_ENV === 'test' ? 100000 : 120) }]),
     DatabaseModule,
+    IdempotencyModule,
     AuthModule,
     UsersModule,
     CatalogModule,
@@ -44,7 +48,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
   controllers: [AppController],
   providers: [
     AppService,
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     {
       provide: APP_INTERCEPTOR,
       useClass: ClassSerializerInterceptor,

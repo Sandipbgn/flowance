@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Request } from '@nestjs/common';
+import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { ApiConflictResponse, ApiNotFoundResponse, ApiTags } from '@nestjs/swagger';
 import { Protected } from '../../common/protected.decorator';
 import { AccountsService } from './accounts.service';
@@ -17,6 +18,7 @@ export class AccountsController {
   }
 
   @Post()
+  @Idempotent()
   @ApiConflictResponse({ description: 'Name already used by another of your accounts' })
   create(@Request() req, @Body() dto: CreateAccountDto) {
     return this.service.create(req.user.id, dto);

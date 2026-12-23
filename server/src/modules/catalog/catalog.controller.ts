@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Request } from '@nestjs/common';
+import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { ApiTags } from '@nestjs/swagger';
 import { Protected } from '../../common/protected.decorator';
 import { CatalogService } from './catalog.service';
@@ -16,6 +17,7 @@ export class CatalogController {
   }
 
   @Post('categories')
+  @Idempotent()
   createCategory(@Request() req, @Body() dto: CreateCategoryDto) {
     return this.catalog.createCategory(req.user.id, dto);
   }
@@ -32,6 +34,7 @@ export class CatalogController {
   }
 
   @Post('payment-methods')
+  @Idempotent()
   createMethod(@Request() req, @Body() dto: CreatePaymentMethodDto) {
     return this.catalog.createMethod(req.user.id, dto);
   }

@@ -1,11 +1,6 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:logging/logging.dart';
-import '../constants/api_constants.dart';
 import '../../models/expense_model.dart';
 
 class AnalyticsService {
-  static final _logger = Logger('AnalyticsService');
 
   static String _iso(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -110,37 +105,6 @@ class AnalyticsService {
       },
     };
   }
-  // Get monthly spending summary
-  Future<Map<String, dynamic>?> getMonthlySpendingSummary({
-    required String token,
-    required int year,
-    required int month,
-  }) async {
-    try {
-      final uri = Uri.parse(
-        '${ApiConstants.baseUrl}${ApiConstants.analyticsEndpoint}/monthly-summary',
-      ).replace(
-        queryParameters: {
-          'year': year.toString(),
-          'month': month.toString(),
-        },
-      );
-
-      final response = await http.get(
-        uri,
-        headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      }
-      return null;
-    } catch (e) {
-      _logger.severe('Error fetching monthly spending summary', e);
-      return null;
-    }
-  }
-
   // Generate spending patterns based on expense data
   Map<String, dynamic> generateSpendingPatterns(List<Expense> expenses) {
     // Group expenses by category

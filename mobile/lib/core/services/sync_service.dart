@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:sqflite/sqflite.dart';
 import '../local/db_provider.dart';
+import '../json_safe.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 
@@ -80,36 +81,36 @@ class SyncService {
       };
 
   Map<String, Object?>? _expenseRow(Map<String, dynamic> j) => {
-        'id': j['id'],
+        'id': jStr(j['id']),
         'amount': double.parse('${j['amount']}'),
-        'description': j['description'],
-        'category': j['category'],
+        'description': jStr(j['description']),
+        'category': jStr(j['category']),
         'date': '${j['date']}'.substring(0, 10),
-        'tags': j['tags'],
-        'paymentMethod': j['paymentMethod'],
-        'note': j['note'],
-        'accountId': j['accountId'],
-        'createdAt': j['createdAt'],
-        'updatedAt': j['updatedAt'],
+        'tags': jStrOrNull(j['tags']),
+        'paymentMethod': jStrOrNull(j['paymentMethod']),
+        'note': jStrOrNull(j['note']),
+        'accountId': jStrOrNull(j['accountId']),
+        'createdAt': jStr(j['createdAt']),
+        'updatedAt': jStr(j['updatedAt']),
       };
 
   /// Overall (category-less) budgets and custom-period budgets only exist
   /// server-side; the app's monthly per-category model can't hold them.
   Map<String, Object?>? _budgetRow(Map<String, dynamic> j) {
-    if (j['category'] == null) return null;
-    final y = j['year'] as int, m = j['month'] as int;
+    if (j['category'] is! String) return null;
+    final y = jInt(j['year']), m = jInt(j['month']);
     final lastDay = DateTime(y, m + 1, 0).day;
     final fullMonth = '${j['startDate']}'.startsWith('$y-${m.toString().padLeft(2, '0')}-01') &&
         '${j['endDate']}'.endsWith('-${lastDay.toString().padLeft(2, '0')}');
     if (!fullMonth) return null;
     return {
-      'id': j['id'],
+      'id': jStr(j['id']),
       'amount': double.parse('${j['amount']}'),
-      'category': j['category'],
-      'month': j['month'],
-      'year': j['year'],
-      'createdAt': j['createdAt'],
-      'updatedAt': j['updatedAt'],
+      'category': jStr(j['category']),
+      'month': m,
+      'year': y,
+      'createdAt': jStr(j['createdAt']),
+      'updatedAt': jStr(j['updatedAt']),
     };
   }
 
@@ -145,14 +146,20 @@ class SyncService {
   Future<void> _pull(String table, String path,
       Map<String, Object?>? Function(Map<String, dynamic>) toRow) async {
     final db = await _db.database;
-    final remote = (await api.get(path) as List).cast<Map<String, dynamic>>();
+    final remote = jList(await api.get(path));
     final remoteIds = <String>{};
     final batch = db.batch();
     final local = {
       for (final r in await db.query(table)) r['id'] as String: r,
     };
     for (final j in remote) {
-      final row = toRow(j);
+      Map<String, Object?>? row;
+      try {
+        row = toRow(j);
+      } catch (_) {
+        if (j['id'] is String) remoteIds.add(j['id'] as String); // keep our copy, do not treat it as deleted
+        continue; // one malformed server row must not abort the whole sync
+      }
       if (row == null) continue;
       final id = row['id'] as String;
       remoteIds.add(id);

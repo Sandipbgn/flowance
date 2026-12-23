@@ -25,7 +25,7 @@ export class Transfer {
   amount: number;
 
   @Column({ type: 'date' })
-  date: Date;
+  date: string;
 
   @Column({ type: 'text', nullable: true })
   note?: string;

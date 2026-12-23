@@ -1,5 +1,6 @@
 import { IsEmail, IsNotEmpty, MinLength, MaxLength, IsBoolean, IsString } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsAcceptablePassword, MaxBytes } from '../../../common/security/password-policy';
 
 const normalizeEmail = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
@@ -12,7 +13,7 @@ export class LoginDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(72) // bcrypt ignores everything past 72 bytes
+  @MaxBytes(72) // bcrypt ignores everything past 72 bytes; login keeps the old rules so old accounts still work
   password: string;
 }
 
@@ -29,8 +30,7 @@ export class RegisterDto {
   lastName: string;
 
   @IsString()
-  @MinLength(8)
-  @MaxLength(72) // bcrypt ignores everything past 72 bytes
+  @IsAcceptablePassword() // min 8, max 72 bytes, not common, not containing the email name
   password: string;
 
   @IsBoolean()

@@ -5,6 +5,7 @@ import { Expense } from './entities/expense.entity';
 import { CreateExpenseDto, ExpenseFilterDto, UpdateExpenseDto } from './dto/expense.dto';
 import { AccountsService } from '../accounts/accounts.service';
 import { CatalogService } from '../catalog/catalog.service';
+import { page } from '../../common/dto/pagination.dto';
 import { transactionWhere } from '../../common/transaction-filter';
 
 @Injectable()
@@ -34,7 +35,8 @@ export class ExpensesService {
   findAll(userId: string, f: ExpenseFilterDto = {}) {
     return this.repo.find({
       where: transactionWhere<Expense>(userId, f, f.paymentMethod ? { paymentMethod: f.paymentMethod } : {}),
-      order: { date: 'DESC', createdAt: 'DESC' },
+      order: { date: 'DESC', createdAt: 'DESC', id: 'ASC' },
+      ...page(f),
     });
   }
 
