@@ -44,3 +44,22 @@ expenses/income create+update accept optional accountId; responses include it.
 GET    /meta/currencies               -> [{code,symbol,decimals,name}]
 PUT    /users/profile                 {firstName?,lastName?,phone?}
 ```
+
+---
+## Phase 2 — Security audit (details per area in docs/decisions/phase2-*.md)
+
+### D6. Idempotency
+Need: a retried request (flaky network, double tap, later the offline outbox) must never create a duplicate or move money twice.
+- A. **Chosen: `Idempotency-Key` header (client UUID) on every state-changing POST, stored in Postgres** with user id, method+path, SHA-256 of body, status, response, expiry 24h. Same key + same request → replay stored response; same key + different request → 422; same key still running → 409. Scoped per user.
+- B. Client-generated entity ids + upsert only. Free for expenses/income/budgets (already used by the app) but does not cover transfers, account creation, password change, etc. Kept as a second layer, not the only one.
+- C. No idempotency. Duplicates on every retry. Rejected.
+- Store: Postgres table, not Redis — no new infrastructure to run or secure; volume is tiny; a daily purge removes expired rows.
+
+### D7. Rate limiting and brute force
+- Today: in-memory throttler, per IP. Problem 1: behind Caddy every request has the proxy's IP unless `trust proxy` is set → all users share one bucket or the limit is bypassable via X-Forwarded-For. Problem 2: authenticated routes are limited by IP, not user.
+- Chosen: set `trust proxy` to the single proxy hop only; authenticated routes keyed by user id, anonymous by IP; login additionally limited per (email, IP) with progressive delay. Storage stays in-memory (single container); Redis is the upgrade path if we ever run >1 instance. Alternatives: Redis store (new infra now, no benefit with 1 instance); hard account lockout (lets an attacker lock out any victim → rejected in favour of throttling).
+
+### D8. Mobile transport/storage hardening
+- Certificate pinning: needs a stable domain/cert; none exists yet → deferred (documented), HTTPS-only in release is enforced instead.
+- Root/jailbreak detection: easily bypassed, annoys legit users → not done.
+- Screen privacy (hide content in app switcher, block screenshots when app lock is on) → done.
