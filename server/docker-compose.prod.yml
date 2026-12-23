@@ -34,6 +34,8 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
+      # Schema sync is off by default in production; set DB_SYNC=true in .env for the one deploy that changes the schema.
+      DB_SYNC: ${DB_SYNC:-false}
     depends_on:
       db:
         condition: service_healthy

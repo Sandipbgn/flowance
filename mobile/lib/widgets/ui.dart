@@ -44,22 +44,22 @@ class FlowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = AppTheme.isDark(context);
-    return Material(
-      color: AppTheme.card(context),
-      borderRadius: BorderRadius.circular(20),
-      elevation: 0,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: dark
-                ? null
-                : const [BoxShadow(color: Color(0x0F14162B), blurRadius: 6, offset: Offset(0, 1))],
-          ),
-          child: child,
+    final radius = BorderRadius.circular(20);
+    // The fill lives in the same decoration as the shadow: a shadow painted over a separate fill
+    // would darken the inside of the card.
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.card(context),
+        borderRadius: radius,
+        boxShadow: dark ? null : const [BoxShadow(color: Color(0x0F14162B), blurRadius: 6, offset: Offset(0, 1))],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );

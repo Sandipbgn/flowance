@@ -53,6 +53,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Flowance connects to your Flowance server on the local network.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Flowance uses Face ID to unlock the app when you turn on app lock.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a profile picture.</string>
 </dict>

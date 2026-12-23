@@ -20,6 +20,8 @@ import 'core/services/sync_service.dart';
 import 'core/services/api_client.dart';
 import 'core/services/finance_api.dart';
 import 'core/services/preferences_service.dart';
+import 'core/services/app_lock_service.dart';
+import 'core/services/reminder_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +43,9 @@ void main() async {
   final apiClient = ApiClient(authService);
   final financeApi = FinanceApi(apiClient);
   final preferencesService = PreferencesService(financeApi);
+  final appLock = AppLockService();
+  await appLock.load(); // before runApp so a locked app never flashes its content
+  final reminders = ReminderService();
   final syncService = SyncService(api: apiClient, auth: authService);
   // Ensure local DB is initialized
   await DBProvider().database;
@@ -59,6 +64,8 @@ void main() async {
         Provider(create: (_) => apiClient),
         Provider(create: (_) => financeApi),
         ChangeNotifierProvider(create: (_) => preferencesService),
+        ChangeNotifierProvider(create: (_) => appLock),
+        Provider(create: (_) => reminders),
         Provider(create: (_) => syncService),
         Provider(create: (_) => budgetService),
         Provider<BudgetRepository>(create: (_) => budgetRepository),

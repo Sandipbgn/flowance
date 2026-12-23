@@ -1,591 +1,235 @@
 import 'package:flutter/material.dart';
-import '../../core/services/preferences_service.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../core/routes/app_router.dart';
-import '../../models/saving_goal_model.dart';
-import '../../core/services/auth_service.dart';
+import '../../core/constants/app_theme.dart';
 import '../../core/repositories/saving_goal_repository.dart';
-import '../../widgets/budget_progress_indicator.dart';
+import '../../core/routes/app_router.dart';
+import '../../core/services/preferences_service.dart';
+import '../../models/saving_goal_model.dart';
+import '../../widgets/goal_widgets.dart';
+import '../../widgets/ui.dart';
 
 class SavingGoalDetailsScreen extends StatefulWidget {
   final String goalId;
-
   const SavingGoalDetailsScreen({super.key, required this.goalId});
 
   @override
-  _SavingGoalDetailsScreenState createState() =>
-      _SavingGoalDetailsScreenState();
+  State<SavingGoalDetailsScreen> createState() => _SavingGoalDetailsScreenState();
 }
 
 class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
-  late Future<SavingGoal?> _goalFuture;
-  final TextEditingController _contributionController = TextEditingController();
-  final dateFormatter = DateFormat.yMMMMd();
-  PreferencesService get _prefs => context.read<PreferencesService>();
-  bool _isLoading = false;
+  SavingGoal? _goal;
+  bool _loading = true;
+  bool _failed = false;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _loadGoal();
+    _load();
   }
 
-  @override
-  void dispose() {
-    _contributionController.dispose();
-    super.dispose();
-  }
-
-  void _loadGoal() {
-    final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
-    _goalFuture = savingGoalRepo.getSavingGoalById(widget.goalId);
-  }
-
-  Future<void> _contributeFunds(SavingGoal goal) async {
-    if (_contributionController.text.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please enter an amount')));
-      return;
-    }
-
+  Future<void> _load() async {
+    setState(() {
+      _loading = _goal == null;
+      _failed = false;
+    });
     try {
-      double amount = double.parse(_contributionController.text);
-
-      if (amount <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Amount must be greater than zero')),
-        );
-        return;
+      final g = await context.read<SavingGoalRepository>().getSavingGoalById(widget.goalId);
+      if (!mounted) return;
+      setState(() {
+        _goal = g;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
       }
-
-      setState(() => _isLoading = true);
-
-      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
-      await savingGoalRepo.contributeFunds(goal.id, amount);
-
-      // Reset contribution field and reload goal
-      _contributionController.clear();
-      _loadGoal();
-
-      // Show success message
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Successfully added ${_prefs.formatMoney(amount)}',
-          ),
-        ),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to add funds: $e')));
-    } finally {
-      setState(() => _isLoading = false);
     }
   }
 
-  Future<void> _withdrawFunds(SavingGoal goal) async {
-    if (_contributionController.text.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Please enter an amount')));
-      return;
-    }
+  void _toast(String m) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
 
+  Future<void> _move({required bool add}) async {
+    final g = _goal!;
+    if (_busy) return;
+    final amount = await showAmountSheet(
+      context,
+      title: add ? 'Add money' : 'Withdraw money',
+      confirmLabel: add ? 'Add to goal' : 'Withdraw',
+      quick: add ? const [500, 1000, 5000] : [500, 1000, 5000, g.currentAmount],
+      max: add ? null : g.currentAmount,
+    );
+    if (amount == null || !mounted) return;
+    setState(() => _busy = true);
     try {
-      double amount = double.parse(_contributionController.text);
-
-      if (amount <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Amount must be greater than zero')),
-        );
-        return;
+      final repo = context.read<SavingGoalRepository>();
+      final updated = add ? await repo.contributeFunds(g.id, amount) : await repo.withdrawFunds(g.id, amount);
+      if (updated == null) throw Exception('not saved');
+      if (!mounted) return;
+      setState(() => _goal = updated);
+      HapticFeedback.lightImpact();
+      final prefs = context.read<PreferencesService>();
+      if (add && !g.isAchieved && updated.isAchieved) {
+        _toast('Goal reached! You saved ${prefs.formatMoney(updated.currentAmount)} for ${updated.name}.');
+      } else {
+        _toast('${add ? 'Added' : 'Withdrew'} ${prefs.formatMoney(amount)}');
       }
-
-      if (amount > goal.currentAmount) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Cannot withdraw more than ${_prefs.formatMoney(goal.currentAmount)}',
-            ),
-          ),
-        );
-        return;
-      }
-
-      setState(() => _isLoading = true);
-
-      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
-      await savingGoalRepo.withdrawFunds(goal.id, amount);
-
-      // Reset contribution field and reload goal
-      _contributionController.clear();
-      _loadGoal();
-
-      // Show success message
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Successfully withdrew ${_prefs.formatMoney(amount)}',
-          ),
-        ),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Failed to withdraw funds: $e')));
+    } catch (_) {
+      if (mounted) _toast('Could not update the goal. Try again.');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _confirmDeleteGoal(SavingGoal goal) async {
-    final result = await showDialog<bool>(
+  Future<void> _edit() async {
+    final r = await Navigator.of(context).pushNamed('${AppRoutes.savings}/${widget.goalId}/edit');
+    if (r != null && mounted) _load();
+  }
+
+  Future<void> _delete() async {
+    final g = _goal!;
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Goal'),
-        content: Text('Are you sure you want to delete "${goal.name}"?'),
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this goal?'),
+        content: Text('"${g.name}" and its progress will be removed. You can undo right after.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('CANCEL'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text(
-              'DELETE',
-              style: TextStyle(color: Colors.red),
-            ),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep goal')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Delete', style: TextStyle(color: Theme.of(c).colorScheme.error))),
         ],
       ),
     );
-
-    if (result == true) {
-      try {
-        setState(() => _isLoading = true);
-        final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
-        final success = await savingGoalRepo.deleteSavingGoal(goal.id);
-
-        if (success) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Saving goal deleted successfully')),
-          );
-          if (mounted) {
-            Navigator.of(context).pop(true); // Return true to indicate refresh is needed
-          }
-        }
-      } catch (e) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to delete goal: $e')));
-      } finally {
-        setState(() => _isLoading = false);
+    if (ok != true || !mounted || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final done = await context.read<SavingGoalRepository>().deleteSavingGoal(g.id);
+      if (!done) throw Exception('not deleted');
+      if (mounted) Navigator.of(context).pop(GoalDeleted(g));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _busy = false);
+        _toast('Could not delete the goal. Try again.');
       }
     }
-  }
-
-  Widget _buildContributionSection(SavingGoal goal) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Add or Withdraw Funds',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _contributionController,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Amount',
-                prefixIcon: Icon(Icons.payments_outlined),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isLoading ? null : () => _contributeFunds(goal),
-                    style: ElevatedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: Colors.green,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    icon: const Icon(Icons.add_circle),
-                    label: const Text('ADD FUNDS'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: _isLoading || goal.currentAmount <= 0
-                        ? null
-                        : () => _withdrawFunds(goal),
-                    style: ElevatedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: Colors.redAccent,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    icon: const Icon(Icons.remove_circle),
-                    label: const Text('WITHDRAW'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final prefs = context.watch<PreferencesService>();
+    final g = _goal;
+    final style = GoalStyle.parse(g?.iconName);
+    final pad = MediaQuery.of(context).padding;
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Saving Goal Details'),
-        actions: [
-          FutureBuilder<SavingGoal?>(
-            future: _goalFuture,
-            builder: (context, snapshot) {
-              if (snapshot.hasData && snapshot.data != null) {
-                return PopupMenuButton<String>(
-                  onSelected: (value) {
-                    if (value == 'edit') {
-                      // Navigate to edit screen
-                      Navigator.of(context)
-                          .pushNamed(
-                            '${AppRoutes.savings}/${widget.goalId}/edit',
-                          )
-                          .then((_) => _loadGoal());
-                    } else if (value == 'delete') {
-                      _confirmDeleteGoal(snapshot.data!);
-                    }
-                  },
-                  itemBuilder: (BuildContext context) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit),
-                          SizedBox(width: 8),
-                          Text('Edit'),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete, color: Colors.red),
-                          SizedBox(width: 8),
-                          Text(
-                            'Delete',
-                            style: TextStyle(color: Colors.red),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-        ],
-      ),
-      body: FutureBuilder<SavingGoal?>(
-        future: _goalFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
-          }
-
-          if (!snapshot.hasData || snapshot.data == null) {
-            return const Center(child: Text('Saving goal not found'));
-          }
-
-          final goal = snapshot.data!;
-          final isExpired = goal.isExpired && !goal.isAchieved;
-
-          return SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Header with goal name and icon
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Theme.of(
-                                context,
-                              ).primaryColor.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(50),
-                            ),
-                            child: Icon(
-                              _getIconForGoal(goal),
-                              color: Theme.of(context).primaryColor,
-                              size: 40,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  goal.name,
-                                  style: const TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                if (goal.description != null &&
-                                    goal.description!.isNotEmpty)
-                                  Text(
-                                    goal.description!,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      color: Colors.grey[700],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Progress and amount card
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Progress: ${goal.progressPercentage.toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: goal.isAchieved
-                                      ? Colors.green
-                                      : isExpired
-                                          ? Colors.red
-                                          : Colors.black,
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: goal.isAchieved
-                                      ? Colors.green
-                                      : isExpired
-                                          ? Colors.red
-                                          : goal.daysRemaining <= 7
-                                              ? Colors.orange
-                                              : Theme.of(context).primaryColor,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  goal.isAchieved
-                                      ? 'Achieved'
-                                      : isExpired
-                                          ? 'Expired'
-                                          : '${goal.daysRemaining} days left',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          BudgetProgressIndicator(
-                            spent: goal.currentAmount,
-                            budget: goal.targetAmount,
-                            showLabels: false,
-                            barHeight: 10,
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Current Amount',
-                                style: TextStyle(fontSize: 16),
-                              ),
-                              Text(
-                                _prefs.formatMoney(goal.currentAmount),
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 24),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Target Amount',
-                                style: TextStyle(fontSize: 16),
-                              ),
-                              Text(
-                                _prefs.formatMoney(goal.targetAmount),
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 24),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Still Needed',
-                                style: TextStyle(fontSize: 16),
-                              ),
-                              Text(
-                                goal.isAchieved
-                                    ? '\$0.00'
-                                    : _prefs.formatMoney(
-                                        goal.targetAmount - goal.currentAmount,
-                                      ),
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: goal.isAchieved
-                                      ? Colors.green
-                                      : Colors.red,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Timeline card
-                  Card(
-                    margin: const EdgeInsets.only(bottom: 16),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Timeline',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Created'),
-                              Text(dateFormatter.format(goal.createdAt)),
-                            ],
-                          ),
-                          const Divider(height: 24),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Target Date'),
-                              Text(
-                                dateFormatter.format(goal.targetDate),
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: isExpired ? Colors.red : null,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 24),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text('Last Update'),
-                              Text(dateFormatter.format(goal.updatedAt)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Contribute/Withdraw section
-                  if (!goal.isAchieved) _buildContributionSection(goal),
-
-                  const SizedBox(height: 32),
-                ],
+      body: Column(children: [
+        GradientHeader(
+          padding: EdgeInsets.fromLTRB(16, pad.top + 8, 16, 20),
+          child: Column(children: [
+            Row(children: [
+              HeaderButton(icon: Icons.chevron_left, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+              Expanded(
+                child: Text(g?.name ?? 'Goal', textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
               ),
-            ),
-          );
-        },
-      ),
+              g == null ? const SizedBox(width: 44) : HeaderButton(icon: Icons.edit_outlined, label: 'Edit goal', onTap: _edit),
+            ]),
+            if (g != null) ...[
+              const SizedBox(height: 16),
+              ProgressRing(
+                value: progressOf(g),
+                color: Colors.white,
+                trackColor: Colors.white24,
+                size: 124,
+                stroke: 10,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(style.icon, color: Colors.white, size: 22),
+                  Text('${(progressOf(g) * 100).floor()}%', style: AppTheme.amount(context, size: 24, color: Colors.white)),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(prefs.formatMoney(g.currentAmount), style: AppTheme.amount(context, size: 32, color: Colors.white))),
+              Text('of ${prefs.formatMoney(g.targetAmount)}', style: const TextStyle(color: Colors.white70, fontSize: 13.5)),
+            ],
+          ]),
+        ),
+        Expanded(child: _body(prefs, g, pad)),
+      ]),
     );
   }
 
-  IconData _getIconForGoal(SavingGoal goal) {
-    // Default icon
-    if (goal.iconName == null) {
-      return Icons.savings;
+  Widget _body(PreferencesService prefs, SavingGoal? g, EdgeInsets pad) {
+    final theme = Theme.of(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_failed || g == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_failed ? 'Could not load this goal.' : 'This goal no longer exists.', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 12),
+            if (_failed) ElevatedButton(onPressed: _load, child: const Text('Try again')),
+          ]),
+        ),
+      );
     }
-
-    // Return icon based on the iconName
-    switch (goal.iconName) {
-      case 'home':
-        return Icons.home;
-      case 'car':
-        return Icons.directions_car;
-      case 'vacation':
-        return Icons.beach_access;
-      case 'education':
-        return Icons.school;
-      case 'retirement':
-        return Icons.elderly;
-      case 'emergency':
-        return Icons.health_and_safety;
-      default:
-        return Icons.savings;
-    }
+    final pace = paceOf(g);
+    final monthly = monthlyNeeded(g.targetAmount, g.currentAmount, g.targetDate);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + pad.bottom),
+      children: [
+        if (g.isAchieved)
+          FlowCard(
+            child: Row(children: [
+              IconTile(icon: Icons.celebration_outlined, color: AppTheme.money(context, income: true)),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Goal reached. Nice work!', style: theme.textTheme.titleMedium)),
+            ]),
+          )
+        else
+          Align(alignment: Alignment.centerLeft, child: PaceChip(pace)),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _stat('Saved', prefs.formatMoney(g.currentAmount))),
+          const SizedBox(width: 12),
+          Expanded(child: _stat('Remaining', prefs.formatMoney(remainingOf(g)))),
+        ]),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _stat('Monthly needed', g.isAchieved ? '—' : prefs.formatMoney(monthly.ceil()))),
+          const SizedBox(width: 12),
+          Expanded(child: _stat('Time left', g.isAchieved ? 'Done' : daysLeftLabel(g).replaceAll(' left', ''), sub: 'Target ${prefs.formatDate(g.targetDate)}')),
+        ]),
+        const SizedBox(height: 20),
+        Row(children: [
+          Expanded(child: ElevatedButton.icon(onPressed: _busy ? null : () => _move(add: true), icon: const Icon(Icons.add), label: const Text('Add money'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(onPressed: _busy || g.currentAmount <= 0 ? null : () => _move(add: false), icon: const Icon(Icons.remove), label: const Text('Withdraw'))),
+        ]),
+        const SizedBox(height: 20),
+        Center(
+          child: TextButton.icon(
+            onPressed: _busy ? null : _delete,
+            icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+            label: Text('Delete goal', style: TextStyle(color: theme.colorScheme.error)),
+          ),
+        ),
+      ],
+    );
   }
+
+  Widget _stat(String label, String value, {String? sub}) => FlowCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: AppTheme.amount(context, size: 18))),
+          if (sub != null) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall),
+        ]),
+      );
 }

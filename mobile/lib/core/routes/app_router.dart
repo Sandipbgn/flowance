@@ -7,15 +7,11 @@ import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/register_screen.dart';
 import '../../screens/budget/budget_overview_screen.dart';
 import '../../screens/budget/create_budget_screen.dart';
-import '../../screens/expenses/expense_list_screen.dart';
-import '../../screens/expenses/add_expense_screen.dart';
 import '../../screens/insights/insights_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/savings/savings_goals_screen.dart';
 import '../../screens/savings/create_saving_goal_screen.dart';
 import '../../screens/savings/saving_goal_details_screen.dart';
-import '../../screens/income/income_list_screen.dart';
-import '../../screens/income/add_income_screen.dart';
 import '../../screens/catalog/manage_catalog_screen.dart';
 import '../../screens/notifications/notifications_screen.dart';
 import '../../screens/profile/preferences_screen.dart';
@@ -54,17 +50,16 @@ class AppRouter {
         return page(CreateBudgetScreen(
             budgetId: args is Map ? args['budgetId'] as String? : null));
       case AppRoutes.expenses:
-        return page(const ExpenseListScreen());
+        return page(const ActivityScreen());
       case AppRoutes.addExpense:
         return page(const AddTransactionScreen());
       case AppRoutes.activity:
-        return page(const ActivityScreen());
+        // optional arguments: {category, type, from, to} open it pre-filtered
+        return page(ActivityScreen.fromArgs(args));
       case AppRoutes.editExpense:
         // arguments: expense id (String) or {'expenseId': ...}
-        return page(AddExpenseScreen(
-            expenseId: args is String
-                ? args
-                : (args is Map ? args['expenseId'] as String? : null)));
+        final id = args is String ? args : (args is Map ? args['expenseId'] as String? : null);
+        return page(id == null ? const AddTransactionScreen() : AddTransactionScreen(expenseId: id));
       case AppRoutes.insights:
         return page(const InsightsScreen());
       case AppRoutes.profile:
@@ -74,11 +69,11 @@ class AppRouter {
       case AppRoutes.createSavingGoal:
         return page(const CreateSavingGoalScreen());
       case AppRoutes.income:
-        return page(const IncomeListScreen());
+        return page(const ActivityScreen());
       case AppRoutes.addIncome:
         // arguments: an income JSON map to edit; none = the new add form on its Income side
         return page(args is Map<String, dynamic>
-            ? AddIncomeScreen(income: args)
+            ? AddTransactionScreen(income: true, incomeData: args)
             : const AddTransactionScreen(income: true));
       case AppRoutes.manageCatalog:
         return page(const ManageCatalogScreen());

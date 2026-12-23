@@ -4,6 +4,7 @@ import '../core/constants/app_theme.dart';
 import '../core/routes/app_router.dart';
 import '../core/services/auth_service.dart';
 import '../core/services/preferences_service.dart';
+import '../core/services/reminder_service.dart';
 import '../core/services/sync_service.dart';
 import 'budget/budget_overview_screen.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -36,7 +37,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final auth = context.read<AuthService>();
     await auth.checkAuthStatus();
     if (!mounted) return;
-    context.read<PreferencesService>().load();
+    final prefs = context.read<PreferencesService>();
+    final reminders = context.read<ReminderService>();
+    await prefs.load();
+    if (!mounted) return;
+    // Re-schedules the 8 pm reminder on each launch (no permission prompt here).
+    reminders.apply(prefs.summaryReminders);
     context.read<SyncService>().sync();
   }
 
@@ -78,7 +84,13 @@ class _HomeScreenState extends State<HomeScreen> {
           )
         : null;
 
-    return Scaffold(
+    // Back on another tab goes to Home first; back on Home leaves the app.
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _tab = 0);
+      },
+      child: Scaffold(
       extendBody: true,
       appBar: bar,
       body: IndexedStack(index: _tab, children: pages),
@@ -102,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _NavItem(Icons.tune, Icons.tune, 'Settings', _tab == 3, () => _go(3)),
         ]),
       ),
-    );
+    ));
   }
 }
 

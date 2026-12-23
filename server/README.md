@@ -70,6 +70,21 @@ $ mau deploy
 
 With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
 
+## Production settings
+
+Set `NODE_ENV=production` and these environment variables (see `docker-compose.prod.yml`, which reads them from a `.env` next to it):
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | yes | Random, different, at least 32 characters. The server refuses to start otherwise. Generate with `openssl rand -hex 32`. |
+| `DB_PASSWORD` | yes | Postgres password (the database is not published to the host). |
+| `CORS_ORIGINS` | for browser clients | Comma-separated origins, e.g. `https://app.example.com`. Empty means no browser origin is allowed. |
+| `ENABLE_SWAGGER` | no | `true` serves the API docs at `/api/docs` in production. Off by default. |
+| `DB_SYNC` | no | Schema auto-sync is **off** in production. Set `DB_SYNC=true` for the one deploy that changes entities, then set it back to `false`. |
+| `BIND` | no | Host interface for the API port. Default `127.0.0.1`: put a TLS reverse proxy in front. |
+
+Sessions: `POST /auth/logout` and a password change revoke every access and refresh token of that user. Access tokens last 1 hour, refresh tokens 30 days.
+
 ## Resources
 
 Check out a few resources that may come in handy when working with NestJS:
@@ -96,3 +111,15 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## HTTPS with Caddy
+
+Keep the API on `127.0.0.1:3200` (the default `BIND`) and let Caddy terminate TLS. Point a DNS A record for your API host at the server, then add to the Caddyfile:
+
+```
+api.yourdomain.com {
+    reverse_proxy 127.0.0.1:3200
+}
+```
+
+If Caddy runs in a container, use the host address it can reach instead of `127.0.0.1` (for example `host.docker.internal:3200` or a shared Docker network and `flowance-server:3000`). Set `CORS_ORIGINS` to the web app's origin and rebuild the mobile app with `API_BASE_URL=https://api.yourdomain.com`.

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/app.dart';
 import 'package:flowance/core/services/api_client.dart';
+import 'package:flowance/core/services/app_lock_service.dart';
 import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
 import 'package:flowance/core/services/preferences_service.dart';
@@ -15,6 +16,7 @@ void main() {
     await tester.pumpWidget(MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthService>.value(value: auth),
+        ChangeNotifierProvider(create: (_) => AppLockService(supportCheck: () async => false)),
         ChangeNotifierProvider(
             create: (_) => PreferencesService(FinanceApi(ApiClient(auth)))),
       ],

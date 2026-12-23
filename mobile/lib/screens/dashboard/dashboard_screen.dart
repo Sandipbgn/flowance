@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/budget_repository.dart';
 import '../../core/repositories/expense_repository.dart';
+import '../../models/expense_model.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/auth_service.dart';
@@ -28,7 +30,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   double _largest = 0;
   String _largestTitle = '';
   bool _loading = true;
+  bool _offline = false;
+  bool _unread = false;
   String? _error;
+  // First day of the month being shown; never later than the current month.
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  int _gen = 0; // drops answers from a month the user already navigated away from
+
+  bool get _isCurrent {
+    final n = DateTime.now();
+    return _month.year == n.year && _month.month == n.month;
+  }
+
+  void _shift(int by) {
+    final next = DateTime(_month.year, _month.month + by);
+    final n = DateTime.now();
+    if (next.isAfter(DateTime(n.year, n.month))) return;
+    setState(() {
+      _month = next;
+      _data = null; // skeleton while the new month loads
+    });
+    _load();
+  }
 
   @override
   void initState() {
@@ -40,6 +63,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _load({bool sync = false}) async {
     if (!mounted) return;
+    final gen = ++_gen;
     setState(() {
       _loading = _data == null;
       _error = null;
@@ -51,19 +75,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       final api = context.read<FinanceApi>();
       final repo = context.read<ExpenseRepository>();
-      final now = DateTime.now();
-      final dash = await api.dashboard();
-      final month = await repo.getExpenses(startDate: DateTime(now.year, now.month, 1), endDate: DateTime(now.year, now.month + 1, 0));
-      final daily = List<double>.filled(now.day, 0);
+      final first = _month, last = DateTime(_month.year, _month.month + 1, 0);
+      // Local data always works, so read it first; the server adds income and budgets when reachable.
+      final month = await repo.getExpenses(startDate: first, endDate: last);
+      Map<String, dynamic> dash;
+      var offline = false;
+      try {
+        dash = await api.dashboard(from: first, to: last);
+      } catch (_) {
+        offline = true;
+        dash = await _localDashboard(month, first);
+      }
+      var unread = false;
+      if (!offline && _isCurrent) {
+        try {
+          unread = (await api.notifications(unreadOnly: true)).isNotEmpty;
+        } catch (_) {}
+      }
+      final shownDays = _isCurrent ? DateTime.now().day : last.day;
+      final daily = List<double>.filled(shownDays, 0);
       var largest = 0.0, title = '';
       for (final e in month) {
-        if (e.date.month == now.month && e.date.day <= now.day) daily[e.date.day - 1] += e.amount;
+        if (e.date.month == first.month && e.date.day <= shownDays) daily[e.date.day - 1] += e.amount;
         if (e.amount > largest) {
           largest = e.amount;
           title = e.description;
         }
       }
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
+      _offline = offline;
+      _unread = unread;
       setState(() {
         _data = dash;
         _daily = daily;
@@ -73,12 +114,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
         _error = e is ApiException ? e.message : 'Could not load. Check your connection and pull down to retry.';
         _loading = false;
       });
     }
+  }
+
+  /// Same shape as the server's /dashboard, built from what is stored on the phone (no income).
+  Future<Map<String, dynamic>> _localDashboard(List<Expense> month, DateTime now) async {
+    final byCat = <String, double>{};
+    for (final e in month) {
+      byCat[e.categoryKey] = (byCat[e.categoryKey] ?? 0) + e.amount;
+    }
+    var budgets = <Map<String, dynamic>>[];
+    try {
+      final list = await context.read<BudgetRepository>().getBudgets(month: now.month, year: now.year);
+      budgets = [
+        for (final b in list)
+          {
+            'category': b.category.name,
+            'amount': b.amount,
+            'spent': byCat[b.category.name] ?? 0,
+            'percentUsed': b.amount > 0 ? (byCat[b.category.name] ?? 0) / b.amount * 100 : 0,
+          }
+      ];
+    } catch (_) {}
+    final recent = [...month]..sort((a, b) => b.date.compareTo(a.date));
+    return {
+      'totalExpenses': month.fold<double>(0, (s, e) => s + e.amount),
+      'totalIncome': 0,
+      'spendingByCategory': [for (final c in byCat.entries) {'category': c.key, 'total': c.value}],
+      'budgetUsage': budgets,
+      'recentTransactions': [
+        for (final e in recent.take(10))
+          {'type': 'expense', 'amount': e.amount, 'category': e.categoryKey, 'description': e.description, 'date': e.date.toIso8601String()}
+      ],
+    };
   }
 
   @override
@@ -87,8 +160,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final user = context.watch<AuthService>().currentUser;
     final theme = Theme.of(context);
     final now = DateTime.now();
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final daysLeft = daysInMonth - now.day;
+    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
+    final elapsed = _isCurrent ? now.day : daysInMonth;
+    final daysLeft = _isCurrent ? daysInMonth - now.day : 0;
 
     final d = _data;
     final spent = d == null ? 0.0 : _num(d['totalExpenses']);
@@ -102,17 +176,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Compare like with like: spending on budgeted categories against those budgets.
     final budgetedSpent = catBudgets.isNotEmpty ? catBudgets.fold<double>(0, (s, b) => s + _num(b['spent'])) : spent;
     final pctUsed = budgetTotal > 0 ? (budgetedSpent / budgetTotal * 100).round() : 0;
-    final avg = now.day > 0 ? spent / now.day : 0.0;
+    final avg = spent / elapsed;
     final safe = daysLeft > 0 && budgetTotal > budgetedSpent ? (budgetTotal - budgetedSpent) / daysLeft : 0.0;
     final recent = ((d?['recentTransactions'] as List?) ?? []).cast<Map<String, dynamic>>().take(5).toList();
     final initials = user == null ? '' : '${user.firstName.isEmpty ? '' : user.firstName[0]}${user.lastName.isEmpty ? '' : user.lastName[0]}'.toUpperCase();
 
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading || (_data == null && _error == null)) return const _HomeSkeleton();
     if (_error != null && _data == null) {
       return RefreshIndicator(
         onRefresh: () => _load(sync: true),
         child: ListView(children: [
-          const SizedBox(height: 140),
+          SafeArea(bottom: false, child: Padding(padding: const EdgeInsets.only(top: 12), child: Center(child: _monthPill(Theme.of(context).colorScheme.onSurface)))),
+          const SizedBox(height: 100),
           Icon(Icons.cloud_off, size: 52, color: AppTheme.sub(context)),
           const SizedBox(height: 14),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 32), child: Text(_error!, textAlign: TextAlign.center, style: theme.textTheme.bodyLarge)),
@@ -137,11 +212,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 Expanded(
                   child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(20)),
-                      child: Text(DateFormat('MMMM yyyy').format(now), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
-                    ),
+                    child: _monthPill(Colors.white, filled: true),
                   ),
                 ),
                 Semantics(
@@ -149,23 +220,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   label: 'Notifications',
                   child: InkWell(
                     customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).pushNamed(AppRoutes.notifications),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), shape: BoxShape.circle),
-                      child: const Icon(Icons.notifications_none, color: Colors.white),
-                    ),
+                    onTap: () => Navigator.of(context).pushNamed(AppRoutes.notifications).then((_) => _load()),
+                    child: Stack(children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), shape: BoxShape.circle),
+                        child: const Icon(Icons.notifications_none, color: Colors.white),
+                      ),
+                      if (_unread)
+                        Positioned(
+                          top: 9,
+                          right: 11,
+                          child: Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(color: const Color(0xFFFFB020), shape: BoxShape.circle, border: Border.all(color: const Color(0xFF5A5BE4), width: 2)),
+                          ),
+                        ),
+                    ]),
                   ),
                 ),
               ]),
               const SizedBox(height: 26),
-              const Text('Spent this month', style: TextStyle(color: Colors.white, fontSize: 15)),
+              Text('${_isCurrent ? 'Spent this month' : 'Spent in ${DateFormat('MMMM').format(_month)}'}${_offline ? ' (offline)' : ''}', style: const TextStyle(color: Colors.white, fontSize: 15)),
               const SizedBox(height: 2),
               FittedBox(fit: BoxFit.scaleDown, child: Text(prefs.formatMoney(spent), style: AppTheme.amount(context, size: 46, color: Colors.white))),
               const SizedBox(height: 4),
               Text(
-                budgetTotal > 0 ? '$pctUsed% of ${prefs.formatMoney(budgetTotal)} budget used • $daysLeft days left' : 'No budget set yet • $daysLeft days left',
+                '${budgetTotal > 0 ? '$pctUsed% of ${prefs.formatMoney(budgetTotal)} budget used' : 'No budget set'}${_isCurrent ? ' • $daysLeft days left' : ''}',
                 style: const TextStyle(color: Colors.white, fontSize: 13),
               ),
               const SizedBox(height: 20),
@@ -173,9 +256,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(18)),
                 child: Row(children: [
-                  _Stat(label: 'Daily average', value: prefs.formatMoney(avg.round()), sub: budgetTotal > 0 ? 'Safe: ${prefs.formatMoney(safe.round())}/day' : 'so far'),
+                  _Stat(label: 'Daily average', value: prefs.formatMoney(avg.round()), sub: budgetTotal > 0 && _isCurrent ? 'Safe: ${prefs.formatMoney(safe.round())}/day' : (_isCurrent ? 'so far' : 'for the month')),
                   Container(width: 1, height: 52, color: Colors.white.withOpacity(0.25)),
-                  _Stat(label: 'Transactions', value: '$_count', sub: 'this month'),
+                  _Stat(label: 'Expenses', value: '$_count', sub: _isCurrent ? 'this month' : 'that month'),
                   Container(width: 1, height: 52, color: Colors.white.withOpacity(0.25)),
                   _Stat(label: 'Largest expense', value: prefs.formatMoney(_largest.round()), sub: _largestTitle.isEmpty ? '—' : _largestTitle),
                 ]),
@@ -198,18 +281,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_isCurrent && _count == 0 && recent.isEmpty && byCat.isEmpty && usage.isEmpty) ...[
+              _welcome(theme),
+              const SizedBox(height: 16),
+            ],
             FlowCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text('Spending Trend • ${DateFormat('MMMM').format(now)}', style: theme.textTheme.titleMedium),
+                  Flexible(child: Text('Spending Trend • ${DateFormat('MMMM').format(_month)}', overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium)),
                   Text('Peak ${prefs.formatMoney(_daily.isEmpty ? 0 : _daily.reduce((a, b) => a > b ? a : b).round())}/day', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.indigo)),
                 ]),
                 const SizedBox(height: 10),
                 _daily.length < 2 ? SizedBox(height: 60, child: Center(child: Text('The chart appears after the 2nd day of the month.', style: theme.textTheme.bodySmall))) : TrendChart(values: _daily),
                 const SizedBox(height: 6),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text('${DateFormat('MMM').format(now)} 1', style: theme.textTheme.labelSmall),
-                  Text('Today', style: theme.textTheme.labelSmall),
+                  Text('${DateFormat('MMM').format(_month)} 1', style: theme.textTheme.labelSmall),
+                  Text(_isCurrent ? 'Today' : '${DateFormat('MMM').format(_month)} $daysInMonth', style: theme.textTheme.labelSmall),
                 ]),
               ]),
             ),
@@ -219,7 +306,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               TextButton(onPressed: widget.onSeeAll, child: const Text('View all')),
             ]),
             if (catBudgets.isEmpty && byCat.isEmpty)
-              FlowCard(child: Text('No spending yet this month.', style: theme.textTheme.bodySmall))
+              FlowCard(child: Text(_isCurrent ? 'No spending yet this month.' : 'No spending recorded in ${DateFormat('MMMM').format(_month)}.', style: theme.textTheme.bodySmall))
             else
               SizedBox(
                 height: 132,
@@ -237,7 +324,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 20),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Text('Latest', style: theme.textTheme.titleLarge),
-              TextButton(onPressed: () => Navigator.of(context).pushNamed(AppRoutes.activity).then((_) => _load(sync: true)), child: const Text('View all')),
+              TextButton(onPressed: () => _openActivity(), child: const Text('View all')),
             ]),
             FlowCard(
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -262,6 +349,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       margin: const EdgeInsets.only(right: 12),
       child: FlowCard(
         padding: const EdgeInsets.all(14),
+        onTap: () => _openActivity(category: name, type: 'expense', month: true),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Container(width: 8, height: 8, decoration: BoxDecoration(color: v.color, shape: BoxShape.circle)),
@@ -291,7 +379,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final v = catVisual(cat);
     final desc = '${t['description'] ?? ''}'.trim();
     final date = DateTime.tryParse('${t['date']}');
-    return Container(
+    return InkWell(
+      onTap: () => _editRecent(t),
+      child: Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(border: last ? null : Border(bottom: BorderSide(color: AppTheme.rule(context)))),
       child: Row(children: [
@@ -307,9 +397,124 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Text('${income ? '+' : '−'}${prefs.formatMoney(_num(t['amount']).abs())}',
             style: AppTheme.amount(context, size: 14.5, color: income ? AppTheme.money(context, income: true) : null)),
       ]),
+    ));
+  }
+
+  Widget _monthPill(Color fg, {bool filled = false}) {
+    final label = DateFormat('MMMM yyyy').format(_month);
+    Widget arrow(IconData i, String tip, VoidCallback? onTap) => IconButton(
+          tooltip: tip,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          icon: Icon(i, color: onTap == null ? fg.withOpacity(0.35) : fg, size: 22),
+          onPressed: onTap,
+        );
+    return Container(
+      decoration: filled ? BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(24)) : null,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        arrow(Icons.chevron_left, 'Previous month', () => _shift(-1)),
+        Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14))),
+        arrow(Icons.chevron_right, 'Next month', _isCurrent ? null : () => _shift(1)),
+      ]),
+    );
+  }
+
+  /// Opens Activity pre-filtered; refreshes Home when the user comes back.
+  Future<void> _openActivity({String? category, String? type, bool month = false}) async {
+    final inMonth = month || !_isCurrent;
+    await Navigator.of(context).pushNamed(AppRoutes.activity, arguments: {
+      if (category != null) 'category': category,
+      if (type != null) 'type': type,
+      if (inMonth) 'from': _month,
+      if (inMonth) 'to': DateTime(_month.year, _month.month + 1, 0),
+    });
+    if (mounted) _load(sync: true);
+  }
+
+  Future<void> _editRecent(Map<String, dynamic> t) async {
+    if (t['id'] == null) return _openActivity();
+    final id = '${t['id']}';
+    if (t['type'] == 'income') {
+      try {
+        final list = await context.read<FinanceApi>().incomes();
+        final raw = list.where((i) => '${i['id']}' == id).firstOrNull;
+        if (raw == null) throw Exception('gone');
+        if (!mounted) return;
+        await Navigator.of(context).pushNamed(AppRoutes.addIncome, arguments: raw);
+      } catch (_) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open this income. Check your connection and try again.')));
+        return;
+      }
+    } else {
+      await Navigator.of(context).pushNamed(AppRoutes.editExpense, arguments: id);
+    }
+    if (mounted) _load(sync: true);
+  }
+
+  Widget _welcome(ThemeData theme) {
+    Widget step(int n, String title, String sub, VoidCallback go) => InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: go,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(children: [
+              CircleAvatar(radius: 15, backgroundColor: AppTheme.indigo.withOpacity(0.12), child: Text('$n', style: const TextStyle(color: AppTheme.indigo, fontWeight: FontWeight.w800))),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  Text(sub, style: theme.textTheme.bodySmall),
+                ]),
+              ),
+              Icon(Icons.chevron_right, color: AppTheme.sub(context)),
+            ]),
+          ),
+        );
+    Future<void> go(String route) async {
+      await Navigator.of(context).pushNamed(route);
+      if (mounted) _load(sync: true);
+    }
+
+    return FlowCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Welcome to Flowance', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text('Three quick steps to see where your money goes.', style: theme.textTheme.bodySmall),
+        const SizedBox(height: 6),
+        step(1, 'Add your first transaction', 'Takes about ten seconds', () => go(AppRoutes.addExpense)),
+        step(2, 'Set a monthly budget', 'Get alerts before you overspend', () => go(AppRoutes.createBudget)),
+        step(3, 'Create a savings goal', 'Save towards something that matters', () => go(AppRoutes.createSavingGoal)),
+      ]),
     );
   }
 }
+
+/// Placeholder shaped like Home while the first load runs.
+class _HomeSkeleton extends StatelessWidget {
+  const _HomeSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppTheme.track(context);
+    Widget box(double h) => Container(height: h, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(20)));
+    return ListView(physics: const NeverScrollableScrollPhysics(), padding: EdgeInsets.zero, children: [
+      GradientHeader(
+        padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 20, 56),
+        child: Column(children: [
+          const SizedBox(height: 70),
+          Container(height: 46, width: 200, decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12))),
+          const SizedBox(height: 20),
+          Container(height: 80, decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(18))),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Column(children: [box(150), const SizedBox(height: 20), box(120), const SizedBox(height: 20), box(200)]),
+      ),
+    ]);
+  }
+}
+
 
 class _Stat extends StatelessWidget {
   final String label, value, sub;

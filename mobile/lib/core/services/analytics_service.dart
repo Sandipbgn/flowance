@@ -6,6 +6,70 @@ import '../../models/expense_model.dart';
 
 class AnalyticsService {
   static final _logger = Logger('AnalyticsService');
+
+  static String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Inclusive range of the weekly (Mon-Sun) / monthly / yearly period containing [ref],
+  /// shifted by [offset] periods. Same rules as the server's report.
+  static (DateTime, DateTime) periodRange(String period, DateTime ref, [int offset = 0]) {
+    final y = ref.year, m = ref.month, d = ref.day;
+    switch (period) {
+      case 'weekly':
+        final mon = d - (ref.weekday - 1) + offset * 7;
+        return (DateTime(y, m, mon), DateTime(y, m, mon + 6));
+      case 'yearly':
+        return (DateTime(y + offset, 1, 1), DateTime(y + offset, 12, 31));
+      default:
+        return (DateTime(y, m + offset, 1), DateTime(y, m + offset + 1, 0));
+    }
+  }
+
+  /// One value per day (weekly/monthly) or per month (yearly) across the whole range,
+  /// zero where nothing happened. [byKey] uses 'YYYY-MM-DD' (or 'YYYY-MM' for yearly) keys.
+  static List<double> denseSeries(String period, DateTime start, DateTime end, Map<String, double> byKey) {
+    if (period == 'yearly') {
+      return [for (var m = 1; m <= 12; m++) byKey['${start.year}-${m.toString().padLeft(2, '0')}'] ?? 0];
+    }
+    final days = end.difference(start).inDays + 1;
+    return [for (var i = 0; i < days; i++) byKey[_iso(DateTime(start.year, start.month, start.day + i))] ?? 0];
+  }
+
+  /// A report in the same shape as the server's /analytics/reports, built from local expenses
+  /// (no income: it is not stored on the phone). [expenses] should cover the previous period too.
+  static Map<String, dynamic> localReport(List<Expense> expenses, String period, DateTime ref) {
+    final (start, end) = periodRange(period, ref);
+    final (pStart, pEnd) = periodRange(period, ref, -1);
+    bool within(Expense e, DateTime a, DateTime b) {
+      final d = DateTime(e.date.year, e.date.month, e.date.day);
+      return !d.isBefore(a) && !d.isAfter(b);
+    }
+
+    final cur = expenses.where((e) => within(e, start, end)).toList();
+    final prev = expenses.where((e) => within(e, pStart, pEnd)).toList();
+    double sum(Iterable<Expense> l) => l.fold<double>(0, (t, e) => t + e.amount);
+    final byCat = <String, double>{};
+    final byKey = <String, double>{};
+    for (final e in cur) {
+      byCat[e.categoryKey] = (byCat[e.categoryKey] ?? 0) + e.amount;
+      final k = _iso(e.date).substring(0, period == 'yearly' ? 7 : 10);
+      byKey[k] = (byKey[k] ?? 0) + e.amount;
+    }
+    final total = sum(cur), prevTotal = sum(prev);
+    return {
+      'period': period,
+      'range': {'start': _iso(start), 'end': _iso(end)},
+      'totalIncome': 0,
+      'totalExpenses': total,
+      'expensesByCategory': [for (final c in byCat.entries) {'category': c.key, 'total': c.value}],
+      'series': [for (final k in byKey.keys.toList()..sort()) {'key': k, 'income': 0, 'expenses': byKey[k]}],
+      'previous': {
+        'totalIncome': 0,
+        'totalExpenses': prevTotal,
+        'change': {'expenses': prevTotal > 0 ? (total - prevTotal) / prevTotal * 100 : null},
+      },
+    };
+  }
   // Get monthly spending summary
   Future<Map<String, dynamic>?> getMonthlySpendingSummary({
     required String token,

@@ -90,7 +90,6 @@ class LocalSavingGoalRepository implements SavingGoalRepository {
   @override
   Future<SavingGoal?> contributeFunds(String id, double amount) async {
     if (amount <= 0) return null;
-    final db = await dbProvider.database;
     final current = await getSavingGoalById(id);
     if (current == null) return null;
     final updated = current.copyWith(currentAmount: current.currentAmount + amount, updatedAt: DateTime.now());
@@ -101,9 +100,8 @@ class LocalSavingGoalRepository implements SavingGoalRepository {
   @override
   Future<SavingGoal?> withdrawFunds(String id, double amount) async {
     if (amount <= 0) return null;
-    final db = await dbProvider.database;
     final current = await getSavingGoalById(id);
-    if (current == null) return null;
+    if (current == null || amount > current.currentAmount) return null;
     final updated = current.copyWith(currentAmount: current.currentAmount - amount, updatedAt: DateTime.now());
     await updateSavingGoal(updated);
     return updated;

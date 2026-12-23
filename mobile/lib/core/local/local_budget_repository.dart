@@ -11,6 +11,20 @@ class LocalBudgetRepository implements BudgetRepository {
 
   LocalBudgetRepository({DBProvider? provider}) : dbProvider = provider ?? DBProvider();
 
+  static Budget _fromRow(Map<String, Object?> map) {
+    final (cat, custom) = Expense.parseCategory(map['category'] as String?);
+    return Budget(
+      id: map['id'] as String,
+      amount: (map['amount'] as num).toDouble(),
+      category: cat,
+      customCategory: custom,
+      month: map['month'] as int,
+      year: map['year'] as int,
+      createdAt: DateTime.parse(map['createdAt'] as String),
+      updatedAt: DateTime.parse(map['updatedAt'] as String),
+    );
+  }
+
   @override
   Future<Budget?> createBudget(Budget budget) async {
     final db = await dbProvider.database;
@@ -19,7 +33,7 @@ class LocalBudgetRepository implements BudgetRepository {
     final record = {
       'id': id,
       'amount': budget.amount,
-      'category': budget.category.toString().split('.').last,
+      'category': budget.categoryKey,
       'month': budget.month,
       'year': budget.year,
       'createdAt': now.toIso8601String(),
@@ -45,15 +59,7 @@ class LocalBudgetRepository implements BudgetRepository {
     final results = await db.query('budgets', where: 'id = ? AND deleted = 0', whereArgs: [id]);
     if (results.isEmpty) return null;
     final map = results.first;
-    return Budget(
-      id: map['id'] as String,
-      amount: (map['amount'] as num).toDouble(),
-      category: ExpenseCategory.values.firstWhere((e) => e.toString().split('.').last == (map['category'] as String), orElse: () => ExpenseCategory.other),
-      month: map['month'] as int,
-      year: map['year'] as int,
-      createdAt: DateTime.parse(map['createdAt'] as String),
-      updatedAt: DateTime.parse(map['updatedAt'] as String),
-    );
+    return _fromRow(map);
   }
 
   @override
@@ -75,15 +81,7 @@ class LocalBudgetRepository implements BudgetRepository {
     }
     final where = whereClauses.join(' AND ');
     final results = await db.query('budgets', where: where, whereArgs: whereArgs);
-    return results.map((map) => Budget(
-      id: map['id'] as String,
-      amount: (map['amount'] as num).toDouble(),
-      category: ExpenseCategory.values.firstWhere((e) => e.toString().split('.').last == (map['category'] as String), orElse: () => ExpenseCategory.other),
-      month: map['month'] as int,
-      year: map['year'] as int,
-      createdAt: DateTime.parse(map['createdAt'] as String),
-      updatedAt: DateTime.parse(map['updatedAt'] as String),
-    )).toList();
+    return results.map(_fromRow).toList();
   }
 
   @override
@@ -92,7 +90,7 @@ class LocalBudgetRepository implements BudgetRepository {
     final updated = budget.copyWith(updatedAt: DateTime.now());
     final record = {
       'amount': updated.amount,
-      'category': updated.category.toString().split('.').last,
+      'category': updated.categoryKey,
       'month': updated.month,
       'year': updated.year,
       'updatedAt': updated.updatedAt.toIso8601String(),

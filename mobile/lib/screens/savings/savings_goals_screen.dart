@@ -1,329 +1,228 @@
 import 'package:flutter/material.dart';
-import '../../core/services/preferences_service.dart';
 import 'package:provider/provider.dart';
-import '../../core/routes/app_router.dart';
-import '../../core/services/auth_service.dart';
+import '../../core/constants/app_theme.dart';
 import '../../core/repositories/saving_goal_repository.dart';
+import '../../core/routes/app_router.dart';
+import '../../core/services/preferences_service.dart';
 import '../../models/saving_goal_model.dart';
-import '../../widgets/budget_progress_indicator.dart';
+import '../../widgets/goal_widgets.dart';
+import '../../widgets/ui.dart';
+
+enum _Sort { deadline, progress }
 
 class SavingsGoalsScreen extends StatefulWidget {
   const SavingsGoalsScreen({super.key});
 
   @override
-  _SavingsGoalsScreenState createState() => _SavingsGoalsScreenState();
+  State<SavingsGoalsScreen> createState() => _SavingsGoalsScreenState();
 }
 
-class _SavingsGoalsScreenState extends State<SavingsGoalsScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  List<SavingGoal> _allGoals = [];
-  bool _isLoading = false;
-  String? _errorMessage;
-
-  PreferencesService get _prefs => context.read<PreferencesService>();
+class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
+  List<SavingGoal> _goals = [];
+  bool _loading = true;
+  bool _failed = false;
+  bool _showDone = false;
+  _Sort _sort = _Sort.deadline;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _loadSavingGoals();
+    _load();
   }
 
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadSavingGoals() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
+  Future<void> _load() async {
     try {
-      final savingGoalRepo = Provider.of<SavingGoalRepository>(context, listen: false);
-      final goals = await savingGoalRepo.getSavingGoals();
-
+      final goals = await context.read<SavingGoalRepository>().getSavingGoals();
+      if (!mounted) return;
       setState(() {
-        _allGoals = goals;
+        _goals = goals;
+        _failed = false;
+        _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = 'Failed to load saving goals: $e';
+        _failed = _goals.isEmpty;
+        _loading = false;
       });
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (_goals.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not refresh. Pull down to try again.')));
+      }
     }
   }
 
-  List<SavingGoal> get _activeGoals {
-    return _allGoals.where((goal) => !goal.isAchieved).toList()
-      ..sort((a, b) => a.targetDate.compareTo(b.targetDate));
+  List<SavingGoal> get _active {
+    final l = _goals.where((g) => !g.isAchieved).toList();
+    l.sort(_sort == _Sort.deadline
+        ? (a, b) => a.targetDate.compareTo(b.targetDate)
+        : (a, b) => progressOf(b).compareTo(progressOf(a)));
+    return l;
   }
 
-  List<SavingGoal> get _completedGoals {
-    return _allGoals.where((goal) => goal.isAchieved).toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  List<SavingGoal> get _done => _goals.where((g) => g.isAchieved).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+  Future<void> _create() async {
+    final made = await Navigator.of(context).pushNamed(AppRoutes.createSavingGoal);
+    if (!mounted) return;
+    await _load();
+    if (made is SavingGoal && mounted) _open(made.id);
   }
 
-  void _navigateToGoalDetails(String goalId) {
-    Navigator.of(context)
-        .pushNamed('${AppRoutes.savings}/$goalId')
-        .then((_) {
-      if (mounted) _loadSavingGoals();
-    });
-  }
-
-  void _navigateToCreateGoal() async {
-    final result =
-        await Navigator.of(context).pushNamed(AppRoutes.createSavingGoal);
-    if (result != null && mounted) {
-      _loadSavingGoals();
+  Future<void> _open(String id) async {
+    final r = await Navigator.of(context).pushNamed('${AppRoutes.savings}/$id');
+    if (!mounted) return;
+    await _load();
+    if (r is GoalDeleted && mounted) {
+      final repo = context.read<SavingGoalRepository>();
+      final m = ScaffoldMessenger.of(context);
+      m.hideCurrentSnackBar();
+      m.showSnackBar(SnackBar(
+        content: Text('Deleted "${r.goal.name}"'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () async {
+            await repo.createSavingGoal(r.goal);
+            if (mounted) _load();
+          },
+        ),
+      ));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final prefs = context.watch<PreferencesService>();
+    final saved = _goals.fold<double>(0, (a, g) => a + g.currentAmount);
+    final target = _goals.fold<double>(0, (a, g) => a + g.targetAmount);
+    final pct = target <= 0 ? 0.0 : (saved / target).clamp(0.0, 1.0);
+    final active = _active, done = _done;
+
     return Scaffold(
-      body: Column(
-        children: [
-          TabBar(
-            controller: _tabController,
-            labelColor: Theme.of(context).primaryColor,
-            unselectedLabelColor: Colors.grey,
-            indicatorColor: Theme.of(context).primaryColor,
-            tabs: const [Tab(text: 'ACTIVE'), Tab(text: 'COMPLETED')],
-          ),
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _errorMessage != null
-                    ? Center(child: Text(_errorMessage!))
-                    : TabBarView(
-                        controller: _tabController,
-                        children: [
-                          _buildGoalsList(_activeGoals, isActive: true),
-                          _buildGoalsList(_completedGoals, isActive: false),
-                        ],
-                      ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _navigateToCreateGoal,
-        tooltip: 'Create New Saving Goal',
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-
-  Widget _buildGoalsList(List<SavingGoal> goals, {required bool isActive}) {
-    if (goals.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isActive ? Icons.savings : Icons.celebration,
-              size: 64,
-              color: Colors.grey[400],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              isActive
-                  ? 'No active saving goals'
-                  : 'No completed saving goals yet',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[600],
+      body: Column(children: [
+        GradientHeader(
+          padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              HeaderButton(icon: Icons.chevron_left, label: 'Back', onTap: () => Navigator.of(context).maybePop()),
+              const Expanded(
+                child: Text('Savings goals', textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              isActive
-                  ? 'Tap + to create your first saving goal'
-                  : 'Complete a goal to see it here',
-              style: TextStyle(fontSize: 14, color: Colors.grey[600]),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _loadSavingGoals,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(8.0),
-        itemCount: goals.length,
-        itemBuilder: (context, index) {
-          final goal = goals[index];
-          return _buildGoalCard(goal);
-        },
-      ),
-    );
-  }
-
-  Widget _buildGoalCard(SavingGoal goal) {
-    final isExpired = goal.isExpired && !goal.isAchieved;
-    final daysRemaining = goal.daysRemaining;
-
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: goal.isAchieved
-              ? Colors.green
-              : isExpired
-                  ? Colors.red
-                  : Colors.transparent,
-          width: goal.isAchieved || isExpired ? 1 : 0,
-        ),
-      ),
-      elevation: 2,
-      child: InkWell(
-        onTap: () => _navigateToGoalDetails(goal.id),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).primaryColor.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      _getIconForGoal(goal),
-                      color: Theme.of(context).primaryColor,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          goal.name,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_prefs.formatMoney(goal.currentAmount)} / ${_prefs.formatMoney(goal.targetAmount)}',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[700],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: goal.isAchieved
-                              ? Colors.green
-                              : isExpired
-                                  ? Colors.red
-                                  : daysRemaining <= 7
-                                      ? Colors.orange
-                                      : Theme.of(context).primaryColor,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          goal.isAchieved
-                              ? 'Achieved'
-                              : isExpired
-                                  ? 'Expired'
-                                  : '$daysRemaining days left',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${goal.progressPercentage.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: _getProgressColor(goal),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+              HeaderButton(icon: Icons.add, label: 'New goal', onTap: _create),
+            ]),
+            if (_goals.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Text('Total saved', style: TextStyle(color: Colors.white70, fontSize: 13.5)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(prefs.formatMoney(saved), style: AppTheme.amount(context, size: 38, color: Colors.white)),
               ),
-              const SizedBox(height: 16),
-              BudgetProgressIndicator(
-                spent: goal.currentAmount,
-                budget: goal.targetAmount,
-                showLabels: false,
-                barHeight: 8,
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(value: pct, minHeight: 7, backgroundColor: Colors.white24, valueColor: const AlwaysStoppedAnimation(Colors.white)),
               ),
+              const SizedBox(height: 8),
+              Text('${(pct * 100).round()}% of ${prefs.formatMoney(target)} target · ${active.length} active', style: const TextStyle(color: Colors.white, fontSize: 12.5)),
             ],
-          ),
+          ]),
         ),
-      ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + MediaQuery.of(context).padding.bottom),
+                    children: _failed
+                        ? [_message(Icons.cloud_off_outlined, 'Could not load your goals', 'Check your connection, then try again.', 'Try again', _load)]
+                        : _goals.isEmpty
+                            ? [_message(Icons.savings_outlined, 'No goals yet', 'Pick something to save for, set a date, and see how much to put aside each month.', 'Create your first goal', _create)]
+                            : _body(prefs, active, done),
+                  ),
+                ),
+        ),
+      ]),
     );
   }
 
-  IconData _getIconForGoal(SavingGoal goal) {
-    // Default icon
-    if (goal.iconName == null) {
-      return Icons.savings;
-    }
+  Widget _message(IconData icon, String title, String text, String action, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(top: 40),
+        child: Column(children: [
+          IconTile(icon: icon, color: AppTheme.indigo, size: 64),
+          const SizedBox(height: 16),
+          Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.sub(context))),
+          const SizedBox(height: 20),
+          SizedBox(width: double.infinity, child: ElevatedButton(onPressed: onTap, child: Text(action))),
+        ]),
+      );
 
-    // Return icon based on the iconName
-    switch (goal.iconName) {
-      case 'home':
-        return Icons.home;
-      case 'car':
-        return Icons.directions_car;
-      case 'vacation':
-        return Icons.beach_access;
-      case 'education':
-        return Icons.school;
-      case 'retirement':
-        return Icons.elderly;
-      case 'emergency':
-        return Icons.health_and_safety;
-      default:
-        return Icons.savings;
-    }
-  }
+  List<Widget> _body(PreferencesService prefs, List<SavingGoal> active, List<SavingGoal> done) => [
+        if (active.length > 1)
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            GoalChip(label: 'Nearest deadline', on: _sort == _Sort.deadline, onTap: () => setState(() => _sort = _Sort.deadline)),
+            GoalChip(label: 'Most progress', on: _sort == _Sort.progress, onTap: () => setState(() => _sort = _Sort.progress)),
+          ]),
+        if (active.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text('All your goals are reached. Start a new one?', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+        for (final g in active) ...[const SizedBox(height: 12), _card(g, prefs)],
+        if (done.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _showDone = !_showDone),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(child: Text('Completed (${done.length})', style: Theme.of(context).textTheme.titleMedium)),
+                Icon(_showDone ? Icons.expand_less : Icons.expand_more),
+              ]),
+            ),
+          ),
+          if (_showDone) for (final g in done) ...[const SizedBox(height: 8), _card(g, prefs)],
+        ],
+      ];
 
-  Color _getProgressColor(SavingGoal goal) {
-    if (goal.isAchieved) {
-      return Colors.green;
-    } else if (goal.isExpired) {
-      return Colors.red;
-    } else if (goal.daysRemaining <= 7) {
-      return Colors.orange;
-    }
-    return Theme.of(context).primaryColor;
+  Widget _card(SavingGoal g, PreferencesService prefs) {
+    final theme = Theme.of(context);
+    final style = GoalStyle.parse(g.iconName);
+    final pace = paceOf(g);
+    final pct = (progressOf(g) * 100).floor();
+    return FlowCard(
+      onTap: () => _open(g.id),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          IconTile(icon: style.icon, color: style.tint),
+          const SizedBox(width: 12),
+          Expanded(child: Text(g.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium)),
+          const SizedBox(width: 8),
+          ProgressRing(
+            value: progressOf(g),
+            color: style.tint,
+            size: 46,
+            stroke: 5,
+            child: Text('$pct%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Text.rich(TextSpan(children: [
+          TextSpan(text: prefs.formatMoney(g.currentAmount), style: AppTheme.amount(context, size: 15)),
+          TextSpan(text: ' of ${prefs.formatMoney(g.targetAmount)}', style: theme.textTheme.bodySmall),
+        ])),
+        const SizedBox(height: 8),
+        FlowBar(value: progressOf(g), color: style.tint),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          PaceChip(pace),
+          if (pace != GoalPace.done) Text(daysLeftLabel(g), style: theme.textTheme.bodySmall),
+        ]),
+      ]),
+    );
   }
 }

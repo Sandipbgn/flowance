@@ -4,6 +4,9 @@ class Budget {
   final String id;
   final double amount;
   final ExpenseCategory category;
+
+  /// Name of a user-created category; when set, [category] is [ExpenseCategory.other].
+  final String? customCategory;
   final int month;
   final int year;
   final DateTime createdAt;
@@ -13,6 +16,7 @@ class Budget {
     required this.id,
     required this.amount,
     required this.category,
+    this.customCategory,
     required this.month,
     required this.year,
     required this.createdAt,
@@ -20,14 +24,16 @@ class Budget {
   });
 
   // Factory constructor to create a Budget from json data
+  /// Category as stored/synced: custom name if any, else the enum name.
+  String get categoryKey => customCategory ?? category.name;
+
   factory Budget.fromJson(Map<String, dynamic> json) {
+    final (cat, custom) = Expense.parseCategory(json['category'] as String?);
     return Budget(
       id: json['id'],
       amount: double.parse(json['amount'].toString()),
-      category: ExpenseCategory.values.firstWhere(
-        (e) => e.toString().split('.').last == json['category'],
-        orElse: () => ExpenseCategory.other,
-      ),
+      category: cat,
+      customCategory: custom,
       month: json['month'],
       year: json['year'],
       createdAt: DateTime.parse(json['createdAt']),
@@ -40,7 +46,7 @@ class Budget {
     return {
       'id': id,
       'amount': amount,
-      'category': category.toString().split('.').last,
+      'category': categoryKey,
       'month': month,
       'year': year,
       'createdAt': createdAt.toIso8601String(),
@@ -53,6 +59,8 @@ class Budget {
     String? id,
     double? amount,
     ExpenseCategory? category,
+    String? customCategory,
+    bool clearCustomCategory = false,
     int? month,
     int? year,
     DateTime? createdAt,
@@ -62,6 +70,7 @@ class Budget {
       id: id ?? this.id,
       amount: amount ?? this.amount,
       category: category ?? this.category,
+      customCategory: clearCustomCategory ? null : (customCategory ?? this.customCategory),
       month: month ?? this.month,
       year: year ?? this.year,
       createdAt: createdAt ?? this.createdAt,

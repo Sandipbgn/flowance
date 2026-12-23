@@ -53,6 +53,7 @@ class SyncService {
     final db = await _db.database;
     await db.delete('expenses');
     await db.delete('budgets');
+    await db.delete('saving_goals'); // goals are local-only: the next user must not see them
     lastSynced.value = null;
   }
 

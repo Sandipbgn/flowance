@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/services/reminder_service.dart';
 import '../../core/services/preferences_service.dart';
+import '../../widgets/settings_widgets.dart';
+import '../../widgets/ui.dart';
 
 class PreferencesScreen extends StatelessWidget {
   const PreferencesScreen({super.key});
@@ -17,7 +20,7 @@ class PreferencesScreen extends StatelessWidget {
         ..showSnackBar(
           const SnackBar(
             content: Text(
-              'Saved on this device; will not sync until you\'re online',
+              'Saved on this device. It will sync when you are back online.',
             ),
           ),
         );
@@ -47,11 +50,8 @@ class PreferencesScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+          FlowCard(
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -111,15 +111,11 @@ class PreferencesScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
             ),
           ),
           const SizedBox(height: 16),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+          FlowCard(
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -154,50 +150,38 @@ class PreferencesScreen extends StatelessWidget {
                     ),
                   ),
                 ],
-              ),
             ),
           ),
           const SizedBox(height: 16),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                  child: Text(
-                    'Notifications',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                SwitchListTile(
-                  title: const Text('Budget alerts'),
-                  subtitle: const Text(
-                    'Get notified when approaching or exceeding budgets',
-                  ),
-                  value: prefs.budgetAlerts,
-                  onChanged: (value) {
-                    _updatePreference(context, {
-                      'notifications': {'budgetAlerts': value},
-                    });
-                  },
-                ),
-                const Divider(),
-                SwitchListTile(
-                  title: const Text('Summary reminders'),
-                  subtitle: const Text(
-                    'Periodic reminders to review your spending summary',
-                  ),
-                  value: prefs.summaryReminders,
-                  onChanged: (value) {
-                    _updatePreference(context, {
-                      'notifications': {'summaryReminders': value},
-                    });
-                  },
-                ),
-              ],
+          SettingsGroup(title: 'Notifications', children: [
+            SettingsSwitch(
+              icon: Icons.warning_amber_rounded,
+              title: 'Budget alerts',
+              subtitle: 'Get notified when you are close to or over a budget',
+              value: prefs.budgetAlerts,
+              onChanged: (value) => _updatePreference(context, {
+                'notifications': {'budgetAlerts': value},
+              }),
             ),
-          ),
+            SettingsSwitch(
+              icon: Icons.alarm,
+              title: 'Daily reminder',
+              subtitle: 'A nudge at 8 pm to log the day\'s spending',
+              value: prefs.summaryReminders,
+              onChanged: (value) async {
+                final reminders = context.read<ReminderService>();
+                await _updatePreference(context, {
+                  'notifications': {'summaryReminders': value},
+                });
+                final scheduled = await reminders.apply(value, ask: true);
+                if (value && !scheduled && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Allow notifications for Flowance in your phone settings to get the reminder.'),
+                  ));
+                }
+              },
+            ),
+          ]),
         ],
       ),
     );
