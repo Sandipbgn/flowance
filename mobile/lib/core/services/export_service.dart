@@ -1,9 +1,13 @@
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../models/account_model.dart';
 import '../../models/expense_model.dart';
+import '../../models/income_model.dart';
+import '../repositories/account_repository.dart';
 import '../repositories/expense_repository.dart';
-import 'finance_api.dart';
+import '../repositories/income_repository.dart';
+import '../repositories/transfer_repository.dart';
 
 String _cell(Object? v) {
   var s = '${v ?? ''}';
@@ -15,15 +19,16 @@ String _cell(Object? v) {
 String _day(DateTime d) => d.toIso8601String().split('T').first;
 
 /// CSV of every transaction: date,type,category,description,amount,method,note.
-String buildCsv(List<Expense> expenses, List<Json> incomes) {
+/// Transfers are listed as type `transfer` (account names in the description).
+String buildCsv(List<Expense> expenses, List<Income> incomes, {List<Transfer> transfers = const [], Map<String, String> accountNames = const {}}) {
+  String name(String id) => accountNames[id] ?? 'an account';
   final rows = <(String, List<Object?>)>[
     for (final e in expenses)
       (_day(e.date), [_day(e.date), 'expense', e.categoryKey, e.description, e.amount, e.paymentMethod, e.note]),
     for (final i in incomes)
-      (
-        '${i['date'] ?? ''}'.split('T').first,
-        ['${i['date'] ?? ''}'.split('T').first, 'income', i['category'], i['description'], i['amount'], i['receivingMethod'], i['note']],
-      ),
+      (_day(i.date), [_day(i.date), 'income', i.category, i.description, i.amount, i.receivingMethod, i.note]),
+    for (final t in transfers)
+      (_day(t.date), [_day(t.date), 'transfer', '', 'From ${name(t.fromAccountId)} to ${name(t.toAccountId)}', t.amount, '', t.note]),
   ]..sort((a, b) => b.$1.compareTo(a.$1));
   return [
     'date,type,category,description,amount,method,note',
@@ -31,18 +36,15 @@ String buildCsv(List<Expense> expenses, List<Json> incomes) {
   ].join('\r\n');
 }
 
-/// Writes the CSV to a temp file and opens the share sheet. Returns the row
-/// count, or throws if the expenses cannot be read. Income is best-effort (server only).
-Future<int> exportTransactions(ExpenseRepository repo, FinanceApi api) async {
-  final expenses = await repo.getExpenses();
-  var incomes = <Json>[];
-  try {
-    incomes = await api.incomes();
-  } catch (_) {/* offline: export what is on the device */}
+/// Writes the CSV (built from the local database only, so it works offline) to a temp file and opens the
+/// share sheet. Returns the row count, or throws if the data cannot be read.
+Future<int> exportTransactions(ExpenseRepository expenses, IncomeRepository incomes, TransferRepository transfers, AccountRepository accounts) async {
+  final ex = await expenses.getExpenses(), inc = await incomes.getIncomes(), tr = await transfers.getTransfers();
+  final names = {for (final a in await accounts.getAccounts()) a.id: a.name};
   final dir = await getTemporaryDirectory();
   final file = File('${dir.path}/$_prefix${_day(DateTime.now())}.csv');
   try {
-    await file.writeAsString(buildCsv(expenses, incomes));
+    await file.writeAsString(buildCsv(ex, inc, transfers: tr, accountNames: names));
     await Share.shareXFiles([XFile(file.path, mimeType: 'text/csv')], subject: 'Flowance transactions');
   } finally {
     // The plain-text copy must not outlive the share sheet.
@@ -50,7 +52,7 @@ Future<int> exportTransactions(ExpenseRepository repo, FinanceApi api) async {
       if (await file.exists()) await file.delete();
     } catch (_) {}
   }
-  return expenses.length + incomes.length;
+  return ex.length + inc.length + tr.length;
 }
 
 const _prefix = 'flowance-transactions-';

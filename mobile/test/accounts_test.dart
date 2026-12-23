@@ -3,59 +3,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flowance/core/repositories/account_repository.dart';
+import 'package:flowance/core/repositories/catalog_repository.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
+import 'package:flowance/core/repositories/income_repository.dart';
+import 'package:flowance/core/repositories/transfer_repository.dart';
 import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
 import 'package:flowance/core/services/preferences_service.dart';
 import 'package:flowance/models/account_model.dart';
-import 'package:flowance/models/expense_model.dart';
 import 'package:flowance/screens/add/add_transaction_screen.dart';
 import 'package:flowance/widgets/activity_widgets.dart';
+import 'support/fake_repos.dart';
 
 Account acc(String id, String name, {double bal = 0, bool archived = false}) =>
     Account(id: id, name: name, balance: bal, archived: archived);
 
-class _Repo implements ExpenseRepository {
-  @override
-  Future<List<Expense>> getExpenses({ExpenseCategory? category, DateTime? startDate, DateTime? endDate, double? minAmount, double? maxAmount, String? searchTerm}) async => [];
-  @override
-  Future<bool> deleteExpense(String id) async => true;
-  @override
-  Future<Expense?> createExpense(Expense e) async => e;
-  @override
-  Future<Expense?> getExpenseById(String id) async => null;
-  @override
-  Future<Expense?> updateExpense(Expense e) async => e;
-}
-
-class _Api extends FinanceApi {
-  final List<Map<String, dynamic>> accts;
-  Map<String, dynamic>? created;
-  _Api(this.accts) : super(ApiClient(AuthService()));
-  @override
-  Future<List<Map<String, dynamic>>> accounts() async => [for (final a in accts) a];
-  @override
-  Future<List<Map<String, dynamic>>> categories({String? type}) async => [];
-  @override
-  Future<List<Map<String, dynamic>>> paymentMethods() async => [];
-  @override
-  Future<List<Map<String, dynamic>>> incomes() async => [];
-  @override
-  Future<Map<String, dynamic>> createTransfer({required String fromAccountId, required String toAccountId, required double amount, required DateTime date, String? note}) async =>
-      created = {'from': fromAccountId, 'to': toAccountId, 'amount': amount};
-}
-
-Widget host(FinanceApi api) => MultiProvider(
+Widget host(FakeAccounts accounts, FakeTransfers transfers) => MultiProvider(
       providers: [
-        Provider<ExpenseRepository>.value(value: _Repo()),
-        Provider<FinanceApi>.value(value: api),
-        ChangeNotifierProvider(create: (_) => PreferencesService(api)),
+        Provider<ExpenseRepository>.value(value: FakeExpenses()),
+        Provider<IncomeRepository>.value(value: FakeIncomes()),
+        Provider<TransferRepository>.value(value: transfers),
+        Provider<AccountRepository>.value(value: accounts),
+        Provider<CategoryRepository>.value(value: FakeCategories()),
+        Provider<PaymentMethodRepository>.value(value: FakePayments()),
+        ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
       ],
       child: const MaterialApp(home: AddTransactionScreen()),
     );
 
-Map<String, dynamic> j(String id, String name, double bal) => {'id': id, 'name': name, 'type': 'cash', 'openingBalance': 0, 'balance': bal, 'archived': false};
 
 void main() {
   group('account logic', () {
@@ -129,7 +106,7 @@ void main() {
     });
 
     testWidgets('with no accounts, shows a prompt and cannot save', (t) async {
-      await t.pumpWidget(host(_Api([])));
+      await t.pumpWidget(host(FakeAccounts(), FakeTransfers()));
       await t.pumpAndSettle();
       await t.tap(find.text('Transfer'));
       await t.pumpAndSettle();
@@ -140,8 +117,8 @@ void main() {
     });
 
     testWidgets('swap, warning when over balance, and save', (t) async {
-      final api = _Api([j('1', 'Cash', 100), j('2', 'Bank', 5000)]);
-      await t.pumpWidget(host(api));
+      final transfers = FakeTransfers();
+      await t.pumpWidget(host(FakeAccounts([acc('1', 'Cash', bal: 100), acc('2', 'Bank', bal: 5000)]), transfers));
       await t.pumpAndSettle();
       await t.tap(find.text('Transfer'));
       await t.pumpAndSettle();
@@ -158,7 +135,7 @@ void main() {
       expect(t.widget<ElevatedButton>(save).onPressed, isNotNull); // warns, does not block
       await t.tap(save);
       await t.pumpAndSettle();
-      expect(api.created, {'from': '1', 'to': '2', 'amount': 500.0});
+      expect(transfers.items.map((x) => (x.fromAccountId, x.toAccountId, x.amount)), [('1', '2', 500.0)]);
     });
   });
 }

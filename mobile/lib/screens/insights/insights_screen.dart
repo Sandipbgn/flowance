@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/expense_repository.dart';
+import '../../core/repositories/income_repository.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/analytics_service.dart';
-import '../../core/services/api_client.dart';
-import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/expense_model.dart';
+import '../../models/account_model.dart';
 import '../../widgets/budget_widgets.dart';
+import '../../widgets/sync_chip.dart';
 import '../../widgets/ui.dart';
 import 'insight_widgets.dart';
 
@@ -37,7 +39,7 @@ class InsightsScreen extends StatefulWidget {
   State<InsightsScreen> createState() => _InsightsScreenState();
 }
 
-class _InsightsScreenState extends State<InsightsScreen> {
+class _InsightsScreenState extends State<InsightsScreen> with LocalDataRefresh {
   static const _periods = {'weekly': 'Week', 'monthly': 'Month', 'yearly': 'Year'};
   static const _vs = {'weekly': 'last week', 'monthly': 'last month', 'yearly': 'last year'};
   static const _now = {'weekly': 'This week', 'monthly': 'This month', 'yearly': 'This year'};
@@ -46,11 +48,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
   int _offset = 0; // 0 = current period, -1 = the one before, ...
   Map<String, dynamic>? _report;
   List<Expense> _expenses = []; // local, current period only
-  List<Map<String, dynamic>> _tips = [];
   Map<String, dynamic>? _prev; // previous period's report, for per-category change
-  List<Map<String, dynamic>> _accounts = [];
+  List<Account> _accounts = [];
   bool _compare = true;
-  bool _offline = false;
   bool _loading = true;
   String? _error;
   int _req = 0; // ignores slow answers for a period the user already left
@@ -60,6 +60,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
     super.initState();
     _load();
   }
+
+  @override
+  Future<void> reloadLocal() => _load();
 
   double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
@@ -111,66 +114,42 @@ class _InsightsScreenState extends State<InsightsScreen> {
     _load();
   }
 
+  /// Everything is computed from the phone, so Insight works offline and matches Home exactly.
   Future<void> _load() async {
     final req = ++_req;
     final ref = _ref, period = _period, offset = _offset;
     final (start, end) = AnalyticsService.periodRange(period, ref);
     final (prevStart, _) = AnalyticsService.periodRange(period, ref, -1);
     final prevRef = _prevRef;
-    final client = context.read<ApiClient>();
-    setState(() {
-      _loading = _report == null;
-      _error = null;
-    });
-    final api = context.read<FinanceApi>();
+    if (_report == null && !_loading) setState(() => _loading = true);
     final repo = context.read<ExpenseRepository>();
-
-    List<Expense>? local;
+    final incomes = context.read<IncomeRepository>();
+    final accountsRepo = context.read<AccountRepository>();
     try {
-      local = await repo.getExpenses(startDate: prevStart, endDate: end);
-    } catch (_) {}
-    Map<String, dynamic>? report;
-    var offline = false;
-    try {
-      report = await api.report(period, date: ref);
+      final local = await repo.getExpenses(startDate: prevStart, endDate: end);
+      final inc = await incomes.getIncomes(startDate: prevStart, endDate: end);
+      final report = AnalyticsService.localReport(local, period, ref, incomes: inc);
+      final prev = AnalyticsService.localReport(local, period, prevRef, incomes: inc);
+      final accounts = offset == 0 ? activeAccounts(await accountsRepo.getAccounts()) : <Account>[];
+      if (!mounted || req != _req) return;
+      setState(() {
+        _report = report;
+        _accounts = accounts;
+        _prev = prev;
+        _expenses = [
+          for (final e in local)
+            if (!DateTime(e.date.year, e.date.month, e.date.day).isBefore(start) && !DateTime(e.date.year, e.date.month, e.date.day).isAfter(end)) e
+        ];
+        _error = null;
+        _loading = false;
+      });
     } catch (_) {
-      offline = true;
-      if (local != null) report = AnalyticsService.localReport(local, period, ref);
+      if (!mounted || req != _req) return;
+      setState(() {
+        _error = 'Could not load insights. Pull down to try again.';
+        _loading = false;
+      });
     }
-    var tips = <Map<String, dynamic>>[];
-    var accounts = <Map<String, dynamic>>[];
-    Map<String, dynamic>? prev;
-    if (!offline) {
-      try {
-        prev = await api.report(period, date: prevRef);
-      } catch (_) {}
-      if (offset == 0) {
-        try {
-          tips = await api.insights();
-        } catch (_) {}
-        try {
-          // Balances per account; skipped quietly if the server has no /accounts.
-          final a = await client.get('/accounts');
-          accounts = [for (final x in (a as List).cast<Map<String, dynamic>>()) if (x['archived'] != true) x];
-        } catch (_) {}
-      }
-    } else if (local != null) {
-      prev = AnalyticsService.localReport(local, period, prevRef);
-    }
-    if (!mounted || req != _req) return;
-    setState(() {
-      _report = report;
-      _offline = offline;
-      _tips = tips;
-      _accounts = accounts;
-      _prev = prev;
-      _expenses = [
-        for (final e in local ?? const <Expense>[])
-          if (!DateTime(e.date.year, e.date.month, e.date.day).isBefore(start) && !DateTime(e.date.year, e.date.month, e.date.day).isAfter(end)) e
-      ];
-      _error = report == null ? 'Could not load insights. Check your connection and try again.' : null;
-      _loading = false;
-    });
   }
 
   void _openActivity(String category) {
@@ -263,9 +242,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
     for (final e in _expenses) {
       if (biggest == null || e.amount > biggest.amount) biggest = e;
     }
-    final hasIncome = !_offline;
     final saved = income - spent;
-    final rate = hasIncome ? AnalyticsService.savingsRate(income, spent) : null;
+    final rate = AnalyticsService.savingsRate(income, spent);
     final prevCats = <String, double>{
       for (final c in ((_prev?['expensesByCategory'] as List?) ?? []).cast<Map>()) '${c['category']}': _num(c['total'])
     };
@@ -281,18 +259,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
       children: [
-        if (_offline)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: FlowCard(
-              padding: const EdgeInsets.all(12),
-              child: Row(children: [
-                const Icon(Icons.cloud_off_outlined, size: 18, color: AppTheme.warningColor),
-                const SizedBox(width: 10),
-                Expanded(child: Text('You are offline. Showing spending saved on this phone; income is not available.', style: theme.textTheme.bodySmall)),
-              ]),
-            ),
-          ),
         if (!empty && canCompare)
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -340,7 +306,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ]),
           ),
           const SizedBox(height: 12),
-          if (hasIncome && buckets.any((b) => b.income > 0 || b.expenses > 0)) ...[
+          if (buckets.any((b) => b.income > 0 || b.expenses > 0)) ...[
             FlowCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
@@ -355,13 +321,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          if (hasIncome)
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: _tile('Income', prefs.formatMoney(income), AppTheme.money(context, income: true), delta: _compare ? _delta(change?['income'] as num?, incomeUp: true) : null)),
               const SizedBox(width: 10),
               Expanded(child: _tile('Savings rate', rate == null ? '—' : '${rate.round()}%', rate == null || rate >= 0 ? AppTheme.indigo : AppTheme.money(context, income: false), note: rate == null ? 'No income recorded' : '${prefs.formatMoney(saved.abs())} ${saved >= 0 ? 'saved' : 'overspent'}', hint: AnalyticsService.savingsHint(rate))),
             ]),
-          if (hasIncome) const SizedBox(height: 10),
+          const SizedBox(height: 10),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: _tile('Average per day', prefs.formatMoney(perDay), null, note: 'over $elapsed ${elapsed == 1 ? 'day' : 'days'}')),
             const SizedBox(width: 10),
@@ -370,7 +335,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 'Biggest expense',
                 biggest == null ? '—' : prefs.formatMoney(biggest.amount),
                 null,
-                note: biggest == null ? 'None on this phone' : (biggest.description.isEmpty ? capitalize(biggest.categoryKey) : biggest.description),
+                note: biggest == null ? 'None in this period' : (biggest.description.isEmpty ? capitalize(biggest.categoryKey) : biggest.description),
               ),
             ),
           ]),
@@ -402,9 +367,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(children: [
-                      Expanded(child: Text('${a['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+                      Expanded(child: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
                       const SizedBox(width: 8),
-                      Text(prefs.formatMoney(_num(a['balance'])), style: AppTheme.amount(context, size: 14)),
+                      Text(prefs.formatMoney(a.balance), style: AppTheme.amount(context, size: 14)),
                     ]),
                   ),
               ]),
@@ -419,24 +384,6 @@ class _InsightsScreenState extends State<InsightsScreen> {
               for (final s in shares) _categoryRow(s, spent, prefs, _compare && canCompare ? prevCats : null),
             ]),
           ),
-          if (_tips.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            FlowCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Worth a look', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                for (final t in _tips.take(5))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Icon(Icons.lightbulb_outline, size: 18, color: AppTheme.warningColor),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('${t['message'] ?? t['title'] ?? ''}', style: theme.textTheme.bodyMedium)),
-                    ]),
-                  ),
-              ]),
-            ),
-          ],
         ],
       ],
     );

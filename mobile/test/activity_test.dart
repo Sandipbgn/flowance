@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flowance/core/repositories/account_repository.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
+import 'package:flowance/core/repositories/income_repository.dart';
+import 'package:flowance/core/repositories/transfer_repository.dart';
 import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
@@ -11,34 +14,10 @@ import 'package:flowance/core/services/preferences_service.dart';
 import 'package:flowance/models/expense_model.dart';
 import 'package:flowance/screens/activity/activity_screen.dart';
 import 'package:flowance/widgets/activity_widgets.dart';
+import 'support/fake_repos.dart';
 
 Tx tx(String id, double amt, String cat, DateTime d, {bool income = false, String title = '', String? method}) =>
     Tx(id, income, amt, title, cat, method, d, null);
-
-class FakeRepo implements ExpenseRepository {
-  final List<Expense> items;
-  FakeRepo(this.items);
-  @override
-  Future<List<Expense>> getExpenses({ExpenseCategory? category, DateTime? startDate, DateTime? endDate, double? minAmount, double? maxAmount, String? searchTerm}) async => items;
-  @override
-  Future<bool> deleteExpense(String id) async => true;
-  @override
-  Future<Expense?> createExpense(Expense e) async => e;
-  @override
-  Future<Expense?> getExpenseById(String id) async => null;
-  @override
-  Future<Expense?> updateExpense(Expense e) async => e;
-}
-
-class FakeApi extends FinanceApi {
-  FakeApi() : super(ApiClient(AuthService()));
-  @override
-  Future<List<Map<String, dynamic>>> incomes() async => [];
-  @override
-  Future<List<Map<String, dynamic>>> transfers({DateTime? from, DateTime? to, String? accountId}) async => [];
-  @override
-  Future<List<Map<String, dynamic>>> accounts() async => [];
-}
 
 Expense exp(String id, double a, String desc, String cat, DateTime d) => Expense(
     id: id, amount: a, description: desc, category: Expense.parseCategory(cat).$1, customCategory: Expense.parseCategory(cat).$2, date: d, paymentMethod: 'cash', createdAt: d, updatedAt: d);
@@ -46,12 +25,13 @@ Expense exp(String id, double a, String desc, String cat, DateTime d) => Expense
 Widget host(List<Expense> items) {
   SharedPreferences.setMockInitialValues({});
   FlutterSecureStorage.setMockInitialValues({});
-  final api = FakeApi();
   return MultiProvider(
     providers: [
-      Provider<ExpenseRepository>.value(value: FakeRepo(items)),
-      Provider<FinanceApi>.value(value: api),
-      ChangeNotifierProvider(create: (_) => PreferencesService(api)),
+      Provider<ExpenseRepository>.value(value: FakeExpenses(items)),
+      Provider<IncomeRepository>.value(value: FakeIncomes()),
+      Provider<TransferRepository>.value(value: FakeTransfers()),
+      Provider<AccountRepository>.value(value: FakeAccounts()),
+      ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
     ],
     child: const MaterialApp(home: ActivityScreen()),
   );
@@ -133,9 +113,9 @@ void main() {
     expect(find.text('Taxi'), findsOneWidget);
   });
 
-  testWidgets('1000 rows build lazily', (t) async {
+  testWidgets('5000 rows build lazily', (t) async {
     final now = DateTime.now();
-    await t.pumpWidget(host([for (var i = 0; i < 1000; i++) exp('$i', 10.0 + i, 'Item $i', 'food', now.subtract(Duration(days: i % 60)))]));
+    await t.pumpWidget(host([for (var i = 0; i < 5000; i++) exp('$i', 10.0 + i, 'Item $i', 'food', now.subtract(Duration(days: i % 60)))]));
     await t.pumpAndSettle();
     expect(find.byType(Dismissible).evaluate().length, lessThan(40));
   });

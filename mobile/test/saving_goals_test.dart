@@ -26,8 +26,9 @@ class FakeRepo implements SavingGoalRepository {
   Future<List<SavingGoal>> getSavingGoals() async => List.of(goals);
   @override
   Future<SavingGoal?> getSavingGoalById(String id) async => goals.where((g) => g.id == id).firstOrNull;
+  SavingGoal? lastUpdate;
   @override
-  Future<SavingGoal?> updateSavingGoal(SavingGoal g) async => g;
+  Future<SavingGoal?> updateSavingGoal(SavingGoal g) async => lastUpdate = g;
   @override
   Future<bool> deleteSavingGoal(String id) async => true;
   @override
@@ -117,5 +118,16 @@ void main() {
     await t.tap(find.text('Create goal'));
     await t.pumpAndSettle();
     expect(repo.goals.map((g) => g.name), contains('Phone'));
+  });
+
+  testWidgets('editing keeps the balance as stored now, not as it was when the form opened', (t) async {
+    final repo = FakeRepo([goal('1', 'Laptop', 100, 1000)]);
+    await t.pumpWidget(host(repo, const CreateSavingGoalScreen(goalId: '1')));
+    await t.pumpAndSettle();
+    repo.goals[0] = repo.goals[0].copyWith(currentAmount: 300); // money added / a sync arrived meanwhile
+    await t.ensureVisible(find.text('Save changes'));
+    await t.tap(find.text('Save changes'));
+    await t.pumpAndSettle();
+    expect(repo.lastUpdate?.currentAmount, 300);
   });
 }

@@ -21,11 +21,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  // Bumped after something is added so every tab reloads its data.
+  // Bumped after something is added so tabs that do not watch local data themselves reload.
+  // Home and Insight refresh on their own (local writes + sync), so they keep their state (month, period).
   int _version = 0;
-
-  // Home and Insight read server-computed numbers: push local changes first.
-  static const _serverTabs = {0, 1};
 
   @override
   void initState() {
@@ -46,18 +44,11 @@ class _HomeScreenState extends State<HomeScreen> {
     context.read<SyncService>().sync();
   }
 
-  Future<void> _go(int i) async {
-    if (_serverTabs.contains(i)) {
-      await context.read<SyncService>().sync();
-      if (!mounted) return;
-    }
-    setState(() => _tab = i);
-  }
+  // Switching tabs never waits for the network: every tab reads the local database.
+  void _go(int i) => setState(() => _tab = i);
 
   Future<void> _add() async {
     await Navigator.of(context).pushNamed(AppRoutes.addExpense);
-    if (!mounted) return;
-    await context.read<SyncService>().sync();
     if (!mounted) return;
     setState(() => _version++);
   }
@@ -65,8 +56,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
-      DashboardScreen(key: ValueKey('home$_version'), onSeeAll: () => _go(1)),
-      InsightsScreen(key: ValueKey('insight$_version')),
+      DashboardScreen(key: const ValueKey('home'), onSeeAll: () => _go(1)),
+      const InsightsScreen(key: ValueKey('insight')),
       BudgetOverviewScreen(key: ValueKey('budget$_version')),
       ProfileScreen(key: ValueKey('settings$_version')),
     ];

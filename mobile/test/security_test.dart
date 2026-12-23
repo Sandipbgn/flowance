@@ -12,6 +12,7 @@ import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/export_service.dart';
 import 'package:flowance/core/services/secure_http.dart';
 import 'package:flowance/models/expense_model.dart';
+import 'package:flowance/models/income_model.dart';
 
 const base = 'https://api.test';
 final userJson = jsonEncode({'id': 'u1', 'email': 'a@b.c', 'firstName': 'A', 'lastName': 'B', 'isEmailVerified': true});
@@ -267,7 +268,7 @@ void main() {
       final csv = buildCsv([
         Expense(id: '1', amount: 1, description: '=HYPERLINK("http://x")', category: ExpenseCategory.food, date: DateTime(2026, 1, 1), note: '@cmd', createdAt: DateTime(2026), updatedAt: DateTime(2026)),
       ], [
-        {'date': '2026-01-02', 'category': '+1+cmd', 'description': '\tx', 'amount': -5, 'receivingMethod': 'cash', 'note': 'a,b'}
+        Income(id: 'i', amount: -5, description: '\tx', category: '+1+cmd', date: DateTime(2026, 1, 2), receivingMethod: 'cash', note: 'a,b', createdAt: DateTime(2026), updatedAt: DateTime(2026))
       ]);
       expect(csv, contains('"\'=HYPERLINK(""http://x"")"'));
       expect(csv, contains("'@cmd"));

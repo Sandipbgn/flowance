@@ -63,3 +63,7 @@ Need: a retried request (flaky network, double tap, later the offline outbox) mu
 - Certificate pinning: needs a stable domain/cert; none exists yet → deferred (documented), HTTPS-only in release is enforced instead.
 - Root/jailbreak detection: easily bypassed, annoys legit users → not done.
 - Screen privacy (hide content in app switcher, block screenshots when app lock is on) → done.
+
+---
+## Phase 3 — Offline-first sync
+Design: `docs/OFFLINE_FIRST.md` (D9–D16). Server implementation decisions (rev stamping, mutation audit, backfill, pull snapshot, reset horizon, push semantics, goals): `docs/decisions/phase3-server-sync.md`.

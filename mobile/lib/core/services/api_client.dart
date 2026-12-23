@@ -77,7 +77,8 @@ class ApiClient {
         final m = (jsonDecode(res.body) as Map)['message'];
         if (m != null) message = m is List ? m.join(', ') : '$m';
       } catch (_) {}
-      throw ApiException(res.statusCode, message);
+      final ra = int.tryParse(res.headers['retry-after'] ?? '');
+      throw ApiException(res.statusCode, message, retryAfter: ra != null && ra >= 0 ? Duration(seconds: ra) : null);
     }
     if (res.body.isEmpty) return null;
     try {

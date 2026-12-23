@@ -3,15 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/expense_repository.dart';
+import '../../core/repositories/income_repository.dart';
+import '../../core/repositories/transfer_repository.dart';
 import '../../core/routes/app_router.dart';
-import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
-import '../../core/services/sync_service.dart';
 import '../../models/account_model.dart';
 import '../../models/expense_model.dart';
-import '../../core/services/account_cache.dart';
+import '../../models/income_model.dart';
 import '../../widgets/activity_widgets.dart';
+import '../../widgets/sync_chip.dart';
 import '../../widgets/ui.dart';
 
 /// Every expense and income, grouped by day, with search, filters, sort and bulk actions.
@@ -40,11 +42,10 @@ class ActivityScreen extends StatefulWidget {
   State<ActivityScreen> createState() => _ActivityScreenState();
 }
 
-class _ActivityScreenState extends State<ActivityScreen> {
+class _ActivityScreenState extends State<ActivityScreen> with LocalDataRefresh {
   List<Tx> _all = [];
   bool _loading = true;
   String? _error; // blocking: nothing could be loaded
-  bool _incomeOffline = false;
   List<Account> _accounts = [];
   late ActivityFilter _filter = widget.initial;
   final _searchCtl = TextEditingController();
@@ -57,14 +58,18 @@ class _ActivityScreenState extends State<ActivityScreen> {
   bool _disposed = false;
   final Set<String> _pending = {}, _committing = {};
   late final ExpenseRepository _repo;
-  late final FinanceApi _api;
+  late final IncomeRepository _incomes;
+  late final TransferRepository _transfers;
+  late final AccountRepository _accountsRepo;
   late ScaffoldMessengerState _messenger;
 
   @override
   void initState() {
     super.initState();
     _repo = context.read<ExpenseRepository>();
-    _api = context.read<FinanceApi>();
+    _incomes = context.read<IncomeRepository>();
+    _transfers = context.read<TransferRepository>();
+    _accountsRepo = context.read<AccountRepository>();
     _load();
   }
 
@@ -84,61 +89,37 @@ class _ActivityScreenState extends State<ActivityScreen> {
     super.dispose();
   }
 
-  double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+  @override
+  Future<void> reloadLocal() => _load();
 
+  int _gen = 0; // drops answers that a newer load has overtaken
+
+  /// Everything comes from the phone, so this is fast and never offline. [sync] also nudges the sync engine.
   Future<void> _load({bool sync = false}) async {
-    setState(() {
-      _loading = _all.isEmpty;
-      _error = null;
-    });
-    if (sync) {
-      try {
-        await context.read<SyncService>().sync();
-      } catch (_) {}
-      if (!mounted) return;
-    }
+    final gen = ++_gen;
+    if (sync) engineOf(context)?.syncNow(); // not awaited: pulled data arrives through dataVersion
+    if (_all.isEmpty && !_loading) setState(() => _loading = true);
     try {
       final expenses = await _repo.getExpenses();
-      var incomes = <Map<String, dynamic>>[];
-      var offline = false;
-      try {
-        incomes = await _api.incomes();
-      } catch (_) {
-        offline = true;
-      }
-      var transfers = <Map<String, dynamic>>[];
-      var transfersFailed = false;
-      try {
-        transfers = await _api.transfers();
-      } catch (_) {
-        transfersFailed = true; // also what happens before the server has accounts: just no transfer rows
-      }
-      final accounts = (await loadAccounts(_api)).accounts;
+      final incomes = await _incomes.getIncomes();
+      final transfers = await _transfers.getTransfers();
+      final accounts = await _accountsRepo.getAccounts();
       final list = <Tx>[
         for (final e in expenses) Tx(e.id, false, e.amount, e.description, e.categoryKey, e.paymentMethod, e.date, null),
-        for (final i in incomes)
-          Tx('${i['id']}', true, _num(i['amount']), '${i['description'] ?? ''}', '${i['category'] ?? 'other'}', i['receivingMethod'] as String?,
-              DateTime.tryParse('${i['date']}') ?? DateTime.now(), i,
-              accountId: i['accountId'] as String?),
+        for (final i in incomes) Tx(i.id, true, i.amount, i.description, i.category, i.receivingMethod, i.date, i.toJson(), accountId: i.accountId),
         for (final t in transfers)
-          Tx('${t['id']}', false, _num(t['amount']), '${t['note'] ?? ''}', 'transfer', null, DateTime.tryParse('${t['date']}') ?? DateTime.now(), t,
-              transfer: true, accountId: '${t['fromAccountId']}', toAccountId: '${t['toAccountId']}'),
+          Tx(t.id, false, t.amount, t.note, 'transfer', null, t.date, t.toJson(), transfer: true, accountId: t.fromAccountId, toAccountId: t.toAccountId),
       ];
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
-        // Offline: keep income rows we already had instead of dropping them.
-        final keep = [
-          if (offline) ..._all.where((t) => t.income),
-          if (transfersFailed) ..._all.where((t) => t.transfer), // keep the rows we already had
-        ];
-        _all = [...list, ...keep];
+        _all = list;
         _accounts = accounts;
-        _incomeOffline = offline;
+        _error = null;
         _selected.removeWhere((k) => !_all.any((t) => t.key == k));
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
         _error = 'Could not load your activity. Pull down to try again.';
         _loading = false;
@@ -187,14 +168,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
     final todo = items.where((t) => _pending.contains(t.key) && _committing.add(t.key)).toList();
     for (final t in todo) {
       try {
-        if (t.transfer) {
-          await _api.deleteTransfer(t.id);
-        } else if (t.income) {
-          await _api.deleteIncome(t.id);
-        } else {
-          final ok = await _repo.deleteExpense(t.id);
-          if (!ok) throw Exception('not deleted');
-        }
+        final ok = t.transfer ? await _transfers.deleteTransfer(t.id) : (t.income ? await _incomes.deleteIncome(t.id) : await _repo.deleteExpense(t.id));
+        if (!ok) throw Exception('not deleted');
       } catch (_) {
         failed.add(t);
       }
@@ -202,10 +177,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     _pending.removeAll(todo.map((t) => t.key));
     _committing.removeAll(todo.map((t) => t.key));
     if (failed.isNotEmpty) {
-      _messenger.showSnackBar(SnackBar(
-          content: Text(failed.any((t) => t.income || t.transfer)
-              ? 'Could not delete ${failed.any((t) => t.transfer) ? 'the transfer' : 'income'} while offline. It is back in your list.'
-              : 'Could not delete ${failed.length == 1 ? 'it' : 'some items'}. It is back in your list.')));
+      _messenger.showSnackBar(SnackBar(content: Text('Could not delete ${failed.length == 1 ? 'it' : 'some items'}. It is back in your list.')));
     }
     if (mounted && !_disposed) {
       if (failed.isNotEmpty) {
@@ -237,24 +209,22 @@ class _ActivityScreenState extends State<ActivityScreen> {
   Future<void> _duplicate(Tx t) async {
     final today = dayOf(DateTime.now());
     try {
+      final now = DateTime.now();
       if (t.transfer) {
-        await _api.createTransfer(
-          fromAccountId: t.accountId!,
-          toAccountId: t.toAccountId!,
-          amount: t.amount,
-          date: today,
-          note: t.title,
-        );
+        await _transfers.createTransfer(fromAccountId: t.accountId!, toAccountId: t.toAccountId!, amount: t.amount, date: today, note: t.title);
       } else if (t.income) {
-        await _api.createIncome(
+        await _incomes.createIncome(Income(
+          id: '',
           amount: t.amount,
           description: t.title,
           category: t.category,
           date: today,
           receivingMethod: t.method,
-          note: (t.raw?['note'] as String?),
+          note: t.raw?['note'] as String?,
           accountId: t.accountId,
-        );
+          createdAt: now,
+          updatedAt: now,
+        ));
       } else {
         final (cat, custom) = Expense.parseCategory(t.category);
         final src = await _repo.getExpenseById(t.id);
@@ -267,8 +237,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
           date: today,
           paymentMethod: t.method,
           note: src?.note,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
+          accountId: src?.accountId,
+          createdAt: now,
+          updatedAt: now,
         ));
         if (saved == null) throw Exception('not saved');
       }
@@ -277,7 +248,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
       _messenger.showSnackBar(SnackBar(content: Text('Duplicated "${t.title}" with today\'s date')));
       _load();
     } catch (_) {
-      if (mounted) _messenger.showSnackBar(const SnackBar(content: Text('Could not duplicate. Check your connection and try again.')));
+      if (mounted) _messenger.showSnackBar(const SnackBar(content: Text('Could not duplicate. Please try again.')));
     }
   }
 
@@ -358,6 +329,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
     return AppBar(
       title: const Text('All activity'),
       actions: [
+        const Center(child: SyncChip()),
+        const SizedBox(width: 4),
         PopupMenuButton<ActivitySort>(
           tooltip: 'Sort',
           icon: const Icon(Icons.sort),
@@ -376,7 +349,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesService>();
-    final theme = Theme.of(context);
     final base = _all.where((t) => !_pending.contains(t.key)).toList();
     final shown = applyFilter(base, _filter);
     final chips = _chips(prefs);
@@ -451,16 +423,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   TextButton(onPressed: _clearAll, child: const Text('Clear all')),
                 ],
               ),
-            ),
-          if (_incomeOffline && !_loading)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Row(children: [
-                Icon(Icons.cloud_off, size: 16, color: AppTheme.sub(context)),
-                const SizedBox(width: 6),
-                Expanded(child: Text('Offline: income may be missing or out of date.', style: theme.textTheme.bodySmall)),
-                TextButton(onPressed: () => _load(), child: const Text('Retry')),
-              ]),
             ),
           if (!_loading && _error == null && _all.isNotEmpty)
             Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 4), child: ActivitySummaryBar(s: summarize(shown), fmt: prefs.formatMoney)),

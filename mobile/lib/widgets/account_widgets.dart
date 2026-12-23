@@ -2,12 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_theme.dart';
-import '../core/services/api_client.dart';
-import '../core/services/finance_api.dart';
+import '../core/repositories/account_repository.dart';
 import '../models/account_model.dart';
 import 'ui.dart';
-
-const kOfflineAccountMsg = 'Accounts and transfers need a connection for now. Connect and try again.';
 
 ({IconData icon, Color color, String label}) accountVisual(AccountType t) => switch (t) {
       AccountType.cash => (icon: Icons.payments_outlined, color: AppTheme.secondaryColor, label: 'Cash'),
@@ -166,7 +163,8 @@ class _PickerSheetState extends State<_PickerSheet> {
 }
 
 /// Create (edit == null) or edit an account. Returns the saved account, or null if nothing changed.
-/// When editing it also offers Archive/Restore and Delete (archive is suggested when the server answers 409).
+/// Works offline (local write + outbox). When editing it also offers Archive/Restore and Delete
+/// (archive is suggested when the account has transactions).
 Future<Account?> showAccountEditor(BuildContext context, {required List<Account> existing, Account? edit}) =>
     showModalBottomSheet<Account>(
       context: context,
@@ -175,6 +173,10 @@ Future<Account?> showAccountEditor(BuildContext context, {required List<Account>
       showDragHandle: true,
       builder: (_) => _EditorSheet(existing: existing, edit: edit),
     );
+
+class _Handled implements Exception {
+  const _Handled();
+}
 
 class _EditorSheet extends StatefulWidget {
   final List<Account> existing;
@@ -200,20 +202,20 @@ class _EditorSheetState extends State<_EditorSheet> {
     super.dispose();
   }
 
-  String _fail(Object e) => e is ApiException ? e.message : kOfflineAccountMsg;
-
-  Future<void> _run(Future<Account?> Function(FinanceApi api) job) async {
+  Future<void> _run(Future<Account?> Function(AccountRepository repo) job) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
-    final api = context.read<FinanceApi>();
+    final repo = context.read<AccountRepository>();
     try {
-      final r = await job(api);
+      final r = await job(repo);
       if (mounted) Navigator.of(context).pop(r);
-    } catch (e) {
-      if (mounted) setState(() => _error = _fail(e));
+    } on _Handled {
+      // message already shown
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not save. Please try again.');
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
     }
@@ -226,14 +228,15 @@ class _EditorSheetState extends State<_EditorSheet> {
     if (opening == null) return setState(() => _error = 'Opening balance must be a number from 0 up.');
     final name = _name.text.trim();
     final e = widget.edit;
-    _run((api) async => Account.fromJson(e == null
-        ? await api.createAccount(name, _type.name, opening)
-        : await api.updateAccount(e.id, {'name': name, 'type': _type.name, 'openingBalance': opening})));
+    _run((repo) async {
+      if (e == null) return repo.createAccount(name: name, type: _type, openingBalance: opening);
+      return await repo.updateAccount(e.id, name: name, type: _type, openingBalance: opening) ?? (throw StateError('gone'));
+    });
   }
 
   void _archive(bool archived) {
     final e = widget.edit!;
-    _run((api) async => Account.fromJson(await api.updateAccount(e.id, {'archived': archived})));
+    _run((repo) async => await repo.updateAccount(e.id, archived: archived) ?? (throw StateError('gone')));
   }
 
   Future<void> _delete() async {
@@ -250,12 +253,11 @@ class _EditorSheetState extends State<_EditorSheet> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _run((api) async {
-      try {
-        await api.deleteAccount(e.id);
-      } on ApiException catch (x) {
-        if (x.status != 409) rethrow;
-        throw ApiException(409, '${e.name} has transactions, so it can\'t be deleted. Archive it instead.');
+    await _run((repo) async {
+      if (!await repo.deleteAccount(e.id)) {
+        // ponytail: false also means "already gone"; the message is still right for the common case.
+        if (mounted) setState(() => _error = '${e.name} has transactions, so it can\'t be deleted. Archive it instead.');
+        throw const _Handled();
       }
       return e;
     });

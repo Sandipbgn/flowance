@@ -109,7 +109,7 @@ class _EditProfileState extends State<_EditProfile> {
     if (ok) return Navigator.pop(context, true);
     setState(() {
       _busy = false;
-      _error = auth.lastError ?? 'Could not save your profile. Check your connection and try again.';
+      _error = auth.lastError ?? 'Could not save your profile. You are offline or the server is unreachable; try again when you are connected.';
     });
   }
 
@@ -121,6 +121,7 @@ class _EditProfileState extends State<_EditProfile> {
         key: _key,
         onChanged: () => setState(() {}),
         child: Column(children: [
+          Align(alignment: Alignment.centerLeft, child: Text('Saving your profile needs an internet connection.', style: Theme.of(context).textTheme.bodySmall)),
           const SizedBox(height: 8),
           TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)], controller: _first, enabled: !_busy, decoration: const InputDecoration(labelText: 'First name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'first name')),
           TextFormField(inputFormatters: [LengthLimitingTextInputFormatter(50)], controller: _last, enabled: !_busy, decoration: const InputDecoration(labelText: 'Last name'), textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, maxLength: 100, validator: (v) => validateName(v, 'last name')),
@@ -208,6 +209,8 @@ class _ChangePasswordState extends State<_ChangePassword> {
           ]),
         ),
         const SizedBox(height: 12),
+        Text('Changing your password needs an internet connection.', style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 8),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.devices_outlined, size: 18, color: AppTheme.sub(context)),
           const SizedBox(width: 8),

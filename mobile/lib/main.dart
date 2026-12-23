@@ -14,6 +14,14 @@ import 'core/repositories/saving_goal_repository.dart';
 import 'core/local/local_saving_goal_repository.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/sync_service.dart';
+import 'core/local/local_income_repository.dart';
+import 'core/local/local_transfer_repository.dart';
+import 'core/local/local_account_repository.dart';
+import 'core/local/local_catalog_repository.dart';
+import 'core/repositories/income_repository.dart';
+import 'core/repositories/transfer_repository.dart';
+import 'core/repositories/account_repository.dart';
+import 'core/repositories/catalog_repository.dart';
 import 'core/services/api_client.dart';
 import 'core/services/finance_api.dart';
 import 'core/services/preferences_service.dart';
@@ -56,6 +64,10 @@ void main() async {
   final budgetRepository = LocalBudgetRepository();
   final analyticsService = AnalyticsService();
   final savingGoalRepository = LocalSavingGoalRepository();
+  // A successful sync means we are online: send any preference changes made offline.
+  syncService.engine.status.addListener(() {
+    if (syncService.engine.status.value.state == SyncState.idle) preferencesService.flush();
+  });
 
   runApp(
     MultiProvider(
@@ -68,6 +80,12 @@ void main() async {
         ChangeNotifierProvider(create: (_) => appLock),
         Provider(create: (_) => reminders),
         Provider(create: (_) => syncService),
+        Provider<SyncEngine>(create: (_) => syncService.engine),
+        Provider<IncomeRepository>(create: (_) => LocalIncomeRepository()),
+        Provider<TransferRepository>(create: (_) => LocalTransferRepository()),
+        Provider<AccountRepository>(create: (_) => LocalAccountRepository()),
+        Provider<CategoryRepository>(create: (_) => LocalCategoryRepository()),
+        Provider<PaymentMethodRepository>(create: (_) => LocalPaymentMethodRepository()),
         Provider<BudgetRepository>(create: (_) => budgetRepository),
         Provider(create: (_) => analyticsService),
         Provider<SavingGoalRepository>(create: (_) => savingGoalRepository),

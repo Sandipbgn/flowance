@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
-import '../../core/services/account_cache.dart';
-import '../../core/services/finance_api.dart';
+import '../../core/repositories/account_repository.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/account_model.dart';
 import '../../widgets/account_widgets.dart';
+import '../../widgets/sync_chip.dart';
 import '../../widgets/ui.dart';
 
-/// Accounts with server-computed balances and total net worth. Falls back to the cached copy offline.
+/// Accounts with locally computed balances and total net worth. Works fully offline.
 class AccountsScreen extends StatefulWidget {
   const AccountsScreen({super.key});
 
@@ -16,72 +16,61 @@ class AccountsScreen extends StatefulWidget {
   State<AccountsScreen> createState() => _AccountsScreenState();
 }
 
-class _AccountsScreenState extends State<AccountsScreen> {
-  AccountsResult? _res;
+class _AccountsScreenState extends State<AccountsScreen> with LocalDataRefresh {
+  List<Account>? _all;
   bool _showArchived = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    reloadLocal();
   }
 
-  Future<void> _load() async {
-    final r = await loadAccounts(context.read<FinanceApi>());
-    if (mounted) setState(() => _res = r);
+  @override
+  Future<void> reloadLocal() async {
+    final list = await context.read<AccountRepository>().getAccounts();
+    if (mounted) setState(() => _all = list);
   }
 
   Future<void> _add() => _editor(null);
 
   Future<void> _editor(Account? a) async {
-    if (_res?.offline ?? false) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text(kOfflineAccountMsg)));
-      return;
-    }
-    final saved = await showAccountEditor(context, existing: _res?.accounts ?? const [], edit: a);
-    if (saved != null) _load();
-  }
-
-  String _asOf(DateTime d, PreferencesService prefs) {
-    final h = d.hour.toString().padLeft(2, '0'), m = d.minute.toString().padLeft(2, '0');
-    return 'Offline. Balances as of ${prefs.formatDate(d)}, $h:$m.';
+    await showAccountEditor(context, existing: _all ?? const [], edit: a);
+    if (mounted) reloadLocal();
   }
 
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesService>();
     final theme = Theme.of(context);
-    final res = _res;
-    final all = res?.accounts ?? const <Account>[];
+    final all = _all ?? const <Account>[];
     final active = activeAccounts(all);
     final archived = [for (final a in all) if (a.archived) a];
     final total = netWorth(all);
 
     Widget body;
-    if (res == null) {
+    if (_all == null) {
       body = const Center(child: CircularProgressIndicator());
     } else if (all.isEmpty) {
       body = ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
         const SizedBox(height: 90),
-        Icon(res.offline ? Icons.cloud_off : Icons.account_balance_wallet_outlined, size: 52, color: AppTheme.sub(context)),
+        Icon(Icons.account_balance_wallet_outlined, size: 52, color: AppTheme.sub(context)),
         const SizedBox(height: 14),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Text(res.offline ? 'Could not load your accounts' : 'No accounts yet', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+          child: Text('No accounts yet', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
         ),
         const SizedBox(height: 6),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 32),
           child: Text(
-            res.offline ? 'Check your connection and pull down to try again.' : 'Add cash, bank or wallet accounts to see where your money is and move it between them.',
+            'Add cash, bank or wallet accounts to see where your money is and move it between them.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),
         ),
         const SizedBox(height: 16),
-        if (!res.offline) Center(child: FilledButton(onPressed: _add, child: const Text('Add account'))),
+        Center(child: FilledButton(onPressed: _add, child: const Text('Add account'))),
       ]);
     } else {
       body = ListView(physics: const AlwaysScrollableScrollPhysics(), padding: EdgeInsets.zero, children: [
@@ -94,15 +83,6 @@ class _AccountsScreenState extends State<AccountsScreen> {
             Text('${active.length} ${active.length == 1 ? 'account' : 'accounts'}', style: const TextStyle(color: Colors.white, fontSize: 13)),
           ]),
         ),
-        if (res.offline)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(children: [
-              Icon(Icons.cloud_off, size: 16, color: AppTheme.sub(context)),
-              const SizedBox(width: 6),
-              Expanded(child: Text(_asOf(res.asOf!, prefs), style: theme.textTheme.bodySmall)),
-            ]),
-          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -127,9 +107,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Accounts'),
-        actions: [IconButton(tooltip: 'Add account', icon: const Icon(Icons.add), onPressed: res == null ? null : _add)],
+        actions: [IconButton(tooltip: 'Add account', icon: const Icon(Icons.add), onPressed: _all == null ? null : _add)],
       ),
-      body: RefreshIndicator(onRefresh: _load, child: body),
+      body: RefreshIndicator(onRefresh: () async {
+        final e = engineOf(context);
+        await reloadLocal();
+        e?.syncNow();
+      }, child: body),
     );
   }
 

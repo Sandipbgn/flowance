@@ -25,7 +25,7 @@ void main() {
       AppRoutes.profile, AppRoutes.savings, AppRoutes.createSavingGoal,
       AppRoutes.income, AppRoutes.addIncome, AppRoutes.manageCatalog,
       AppRoutes.notifications, AppRoutes.preferences, AppRoutes.activity,
-      '/savings/abc-123', '/savings/abc-123/edit',
+      AppRoutes.syncStatus, '/savings/abc-123', '/savings/abc-123/edit',
     ];
     for (final n in names) {
       expect(build(n, n == AppRoutes.editExpense ? 'id-1' : null).runtimeType, isNot(Scaffold),

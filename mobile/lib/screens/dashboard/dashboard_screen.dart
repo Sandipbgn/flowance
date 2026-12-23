@@ -2,18 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/budget_repository.dart';
 import '../../core/repositories/expense_repository.dart';
-import '../../models/expense_model.dart';
+import '../../core/repositories/income_repository.dart';
 import '../../core/routes/app_router.dart';
-import '../../core/services/account_cache.dart';
-import '../../core/services/api_client.dart';
+import '../../core/services/analytics_service.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
-import '../../core/services/sync_service.dart';
+import '../../core/services/sync_service.dart' show SyncStatus;
 import '../../models/account_model.dart';
 import '../../widgets/account_widgets.dart';
+import '../../widgets/sync_chip.dart';
 import '../../widgets/ui.dart';
 
 /// Home: this month at a glance (spent vs budget, trend, categories, latest).
@@ -26,16 +27,15 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh {
   Map<String, dynamic>? _data;
   List<double> _daily = [];
   int _count = 0;
   double _largest = 0;
   String _largestTitle = '';
   bool _loading = true;
-  bool _offline = false;
   bool _unread = false;
-  AccountsResult? _accounts;
+  List<Account>? _accounts;
   String? _error;
   // First day of the month being shown; never later than the current month.
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
@@ -65,38 +65,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   double _num(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
+  @override
+  Future<void> reloadLocal() => _load();
+
+  /// Home is computed from the phone: it never waits for the network. [sync] only nudges the sync engine.
   Future<void> _load({bool sync = false}) async {
     if (!mounted) return;
     final gen = ++_gen;
-    setState(() {
-      _loading = _data == null;
-      _error = null;
-    });
+    if (sync) engineOf(context)?.syncNow(); // not awaited: pulled data arrives through dataVersion
+    if (_data == null && !_loading) setState(() => _loading = true);
     try {
-      if (sync) {
-        await context.read<SyncService>().sync();
-        if (!mounted) return;
-      }
-      final api = context.read<FinanceApi>();
       final repo = context.read<ExpenseRepository>();
+      final incomes = context.read<IncomeRepository>();
+      final budgets = context.read<BudgetRepository>();
+      final accountsRepo = context.read<AccountRepository>();
       final first = _month, last = DateTime(_month.year, _month.month + 1, 0);
-      // Local data always works, so read it first; the server adds income and budgets when reachable.
       final month = await repo.getExpenses(startDate: first, endDate: last);
-      Map<String, dynamic> dash;
-      var offline = false;
-      try {
-        dash = await api.dashboard(from: first, to: last);
-      } catch (_) {
-        offline = true;
-        dash = await _localDashboard(month, first);
-      }
-      var unread = false;
-      if (!offline && _isCurrent) {
-        try {
-          unread = (await api.notifications(unreadOnly: true)).isNotEmpty;
-        } catch (_) {}
-      }
-      final accounts = await loadAccounts(api);
+      final monthIncome = await incomes.getIncomes(startDate: first, endDate: last);
+      final monthBudgets = await budgets.getBudgets(month: first.month, year: first.year);
+      final dash = AnalyticsService.localDashboard(month, monthIncome, monthBudgets);
+      final accounts = await accountsRepo.getAccounts();
       final shownDays = _isCurrent ? DateTime.now().day : last.day;
       final daily = List<double>.filled(shownDays, 0);
       var largest = 0.0, title = '';
@@ -108,8 +96,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         }
       }
       if (!mounted || gen != _gen) return;
-      _offline = offline;
-      _unread = unread;
       setState(() {
         _accounts = accounts;
         _data = dash;
@@ -117,47 +103,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _count = month.length;
         _largest = largest;
         _largestTitle = title;
+        _error = null;
         _loading = false;
       });
-    } catch (e) {
+      if (_isCurrent) _checkUnread(gen);
+    } catch (_) {
       if (!mounted || gen != _gen) return;
       setState(() {
-        _error = e is ApiException ? e.message : 'Could not load. Check your connection and pull down to retry.';
+        _error = 'Could not load. Pull down to retry.';
         _loading = false;
       });
     }
   }
 
-  /// Same shape as the server's /dashboard, built from what is stored on the phone (no income).
-  Future<Map<String, dynamic>> _localDashboard(List<Expense> month, DateTime now) async {
-    final byCat = <String, double>{};
-    for (final e in month) {
-      byCat[e.categoryKey] = (byCat[e.categoryKey] ?? 0) + e.amount;
-    }
-    var budgets = <Map<String, dynamic>>[];
+  /// Notifications live on the server only (D15): best effort, silent when offline, never blocks Home.
+  DateTime? _unreadAt;
+  Future<void> _checkUnread(int gen) async {
+    final now = DateTime.now();
+    if (_unreadAt != null && now.difference(_unreadAt!) < const Duration(minutes: 1)) return; // local writes reload often
+    _unreadAt = now;
     try {
-      final list = await context.read<BudgetRepository>().getBudgets(month: now.month, year: now.year);
-      budgets = [
-        for (final b in list)
-          {
-            'category': b.category.name,
-            'amount': b.amount,
-            'spent': byCat[b.category.name] ?? 0,
-            'percentUsed': b.amount > 0 ? (byCat[b.category.name] ?? 0) / b.amount * 100 : 0,
-          }
-      ];
+      final unread = (await context.read<FinanceApi>().notifications(unreadOnly: true)).isNotEmpty;
+      if (mounted && gen == _gen && unread != _unread) setState(() => _unread = unread);
     } catch (_) {}
-    final recent = [...month]..sort((a, b) => b.date.compareTo(a.date));
-    return {
-      'totalExpenses': month.fold<double>(0, (s, e) => s + e.amount),
-      'totalIncome': 0,
-      'spendingByCategory': [for (final c in byCat.entries) {'category': c.key, 'total': c.value}],
-      'budgetUsage': budgets,
-      'recentTransactions': [
-        for (final e in recent.take(10))
-          {'type': 'expense', 'amount': e.amount, 'category': e.categoryKey, 'description': e.description, 'date': e.date.toIso8601String()}
-      ],
-    };
   }
 
   @override
@@ -248,8 +216,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ]),
-              const SizedBox(height: 26),
-              Text('${_isCurrent ? 'Spent this month' : 'Spent in ${DateFormat('MMMM').format(_month)}'}${_offline ? ' (offline)' : ''}', style: const TextStyle(color: Colors.white, fontSize: 15)),
+              const SizedBox(height: 10),
+              const SyncChip(onDark: true),
+              const SizedBox(height: 14),
+              Text(_isCurrent ? 'Spent this month' : 'Spent in ${DateFormat('MMMM').format(_month)}', style: const TextStyle(color: Colors.white, fontSize: 15)),
               const SizedBox(height: 2),
               FittedBox(fit: BoxFit.scaleDown, child: Text(prefs.formatMoney(spent), style: AppTheme.amount(context, size: 46, color: Colors.white))),
               const SizedBox(height: 4),
@@ -287,8 +257,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_isCurrent && _count == 0 && recent.isEmpty && byCat.isEmpty && usage.isEmpty) ...[
-              _welcome(theme),
+            if (_isCurrent && _count == 0 && recent.isEmpty && byCat.isEmpty && usage.isEmpty && (_accounts ?? const []).isEmpty) ...[
+              _emptyOrSettingUp(theme),
               const SizedBox(height: 16),
             ],
             _accountsCard(prefs, theme),
@@ -355,8 +325,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Net worth plus the top accounts, or a prompt to add the first one.
   Widget _accountsCard(PreferencesService prefs, ThemeData theme) {
-    final r = _accounts;
-    final active = activeAccounts(r?.accounts ?? const []);
+    final active = activeAccounts(_accounts ?? const []);
     if (active.isEmpty) {
       return FlowCard(
         key: const ValueKey('accounts_prompt'),
@@ -380,7 +349,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onTap: _openAccounts,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text(r!.offline ? 'Accounts (offline)' : 'Accounts', style: theme.textTheme.titleMedium)),
+          Expanded(child: Text('Accounts', style: theme.textTheme.titleMedium)),
           const Text('See all', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.indigo)),
         ]),
         const SizedBox(height: 4),
@@ -498,20 +467,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (t['id'] == null) return _openActivity();
     final id = '${t['id']}';
     if (t['type'] == 'income') {
-      try {
-        final list = await context.read<FinanceApi>().incomes();
-        final raw = list.where((i) => '${i['id']}' == id).firstOrNull;
-        if (raw == null) throw Exception('gone');
-        if (!mounted) return;
-        await Navigator.of(context).pushNamed(AppRoutes.addIncome, arguments: raw);
-      } catch (_) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open this income. Check your connection and try again.')));
-        return;
-      }
+      final inc = await context.read<IncomeRepository>().getIncomeById(id);
+      if (inc == null || !mounted) return _load();
+      await Navigator.of(context).pushNamed(AppRoutes.addIncome, arguments: inc.toJson());
     } else {
       await Navigator.of(context).pushNamed(AppRoutes.editExpense, arguments: id);
     }
     if (mounted) _load(sync: true);
+  }
+
+  /// First sync on a new device: local data is still arriving, so say that instead of "welcome, add something".
+  Widget _emptyOrSettingUp(ThemeData theme) {
+    final engine = engineOf(context);
+    if (engine == null) return _welcome(theme);
+    return ValueListenableBuilder<SyncStatus>(
+      valueListenable: engine.status,
+      builder: (context, s, _) => s.initialSyncing
+          ? FlowCard(
+              key: const ValueKey('setting_up'),
+              child: Row(children: [
+                const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Setting up your data', style: theme.textTheme.titleMedium),
+                    Text('Bringing your accounts and transactions to this phone. This only happens once.', style: theme.textTheme.bodySmall),
+                  ]),
+                ),
+              ]),
+            )
+          : _welcome(theme),
+    );
   }
 
   Widget _welcome(ThemeData theme) {

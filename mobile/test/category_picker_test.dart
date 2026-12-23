@@ -4,38 +4,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/core/constants/app_theme.dart';
+import 'package:flowance/core/repositories/account_repository.dart';
+import 'package:flowance/core/repositories/catalog_repository.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
+import 'package:flowance/core/repositories/income_repository.dart';
+import 'package:flowance/core/repositories/transfer_repository.dart';
 import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
 import 'package:flowance/core/services/preferences_service.dart';
-import 'package:flowance/models/expense_model.dart';
 import 'package:flowance/screens/add/add_transaction_screen.dart';
 import 'package:flowance/widgets/category_picker.dart';
-
-class _Api extends FinanceApi {
-  final List<String> created = [];
-  _Api() : super(ApiClient(AuthService()));
-  @override
-  Future<List<Map<String, dynamic>>> categories({String? type}) async =>
-      type == 'income' ? [] : [for (var i = 0; i < 40; i++) {'name': 'cat ${i.toString().padLeft(2, '0')}'}];
-  @override
-  Future<List<Map<String, dynamic>>> paymentMethods() async => [for (final n in ['cash', 'card', 'bank', 'wallet', 'cheque']) {'name': n}];
-  @override
-  Future<List<Map<String, dynamic>>> incomes() async => [];
-  @override
-  Future<Map<String, dynamic>> createCategory(String name, String type) async {
-    created.add(name);
-    return {'name': name};
-  }
-}
-
-class _Repo implements ExpenseRepository {
-  @override
-  Future<List<Expense>> getExpenses({ExpenseCategory? category, DateTime? startDate, DateTime? endDate, double? minAmount, double? maxAmount, String? searchTerm}) async => [];
-  @override
-  noSuchMethod(Invocation i) => throw UnimplementedError();
-}
+import 'support/fake_repos.dart';
 
 void main() {
   group('picker logic', () {
@@ -68,18 +48,22 @@ void main() {
     });
   });
 
-  Future<_Api> pump(WidgetTester t, {double scale = 1, Size size = const Size(390, 844)}) async {
+  Future<FakeCategories> pump(WidgetTester t, {double scale = 1, Size size = const Size(390, 844)}) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     t.view.physicalSize = size * 3;
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
-    final api = _Api();
+    final cats = FakeCategories([for (var i = 0; i < 40; i++) 'cat ${i.toString().padLeft(2, '0')}']);
     await t.pumpWidget(MultiProvider(
       providers: [
-        Provider<FinanceApi>.value(value: api),
-        Provider<ExpenseRepository>.value(value: _Repo()),
-        ChangeNotifierProvider(create: (_) => PreferencesService(api)),
+        Provider<ExpenseRepository>.value(value: FakeExpenses()),
+        Provider<IncomeRepository>.value(value: FakeIncomes()),
+        Provider<TransferRepository>.value(value: FakeTransfers()),
+        Provider<AccountRepository>.value(value: FakeAccounts()),
+        Provider<CategoryRepository>.value(value: cats),
+        Provider<PaymentMethodRepository>.value(value: FakePayments(['cash', 'card', 'bank', 'wallet', 'cheque'])),
+        ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
       ],
       child: MaterialApp(
         theme: AppTheme.lightTheme,
@@ -88,7 +72,7 @@ void main() {
       ),
     ));
     await t.pumpAndSettle();
-    return api;
+    return cats;
   }
 
   testWidgets('40 categories: More sheet, search, select', (t) async {
@@ -104,7 +88,7 @@ void main() {
   });
 
   testWidgets('no match offers to add a category', (t) async {
-    final api = await pump(t);
+    final cats = await pump(t);
     await t.tap(find.text('More').first);
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, 'Pets');
@@ -112,7 +96,7 @@ void main() {
     expect(find.text('No category matches "Pets".'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('pick_create')));
     await t.pumpAndSettle();
-    expect(api.created, ['Pets']);
+    expect(cats.items.map((c) => c.name), contains('Pets'));
     expect(find.text('Pets'), findsOneWidget);
   });
 

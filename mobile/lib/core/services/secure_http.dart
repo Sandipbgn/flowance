@@ -6,7 +6,10 @@ import '../constants/api_constants.dart';
 class ApiException implements Exception {
   final int status;
   final String message;
-  ApiException(this.status, this.message);
+
+  /// Server's `Retry-After` (seconds) when it sent one.
+  final Duration? retryAfter;
+  ApiException(this.status, this.message, {this.retryAfter});
   @override
   String toString() => 'ApiException($status): $message';
 }

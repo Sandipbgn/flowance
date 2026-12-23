@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
+import '../sync/outbox.dart';
+import 'entity_specs.dart';
 
 class DBProvider {
   static final DBProvider _instance = DBProvider._internal();
@@ -17,15 +20,23 @@ class DBProvider {
     return _database!;
   }
 
+  /// Tests inject their own (e.g. in-memory sqflite_common_ffi) database here.
+  @visibleForTesting
+  static Future<Database> Function()? opener;
+
+  /// Schema version; [onCreate]/[onUpgrade] are public so tests can open a database the same way.
+  static const schemaVersion = 5;
+
   Future<Database> _initDB(String fileName) async {
+    if (opener != null) return opener!();
     final String path = await dbPath(fileName);
     await _adoptLegacyDb(path, fileName);
 
     return await openDatabase(
       path,
-      version: 4,
-      onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
+      version: schemaVersion,
+      onCreate: onCreate,
+      onUpgrade: onUpgrade,
     );
   }
 
@@ -59,7 +70,7 @@ class DBProvider {
     }
   }
 
-  FutureOr<void> _onCreate(Database db, int version) async {
+  static FutureOr<void> onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE expenses (
         id TEXT PRIMARY KEY,
@@ -108,9 +119,41 @@ class DBProvider {
         deleted INTEGER NOT NULL DEFAULT 0
       )
     ''');
+    await _createV5Tables(db);
   }
 
-  FutureOr<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+  /// v5: offline-first tables. The old per-row `synced`/`deleted` columns stay but are unused.
+  static Future<void> _createV5Tables(DatabaseExecutor db) async {
+    const stamps = 'createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL';
+    await db.execute('CREATE TABLE IF NOT EXISTS income (id TEXT PRIMARY KEY, amount REAL NOT NULL, description TEXT NOT NULL, '
+        'category TEXT NOT NULL, date TEXT NOT NULL, receivingMethod TEXT, note TEXT, tags TEXT, accountId TEXT, $stamps)');
+    await db.execute('CREATE TABLE IF NOT EXISTS transfers (id TEXT PRIMARY KEY, fromAccountId TEXT NOT NULL, toAccountId TEXT NOT NULL, '
+        'amount REAL NOT NULL, date TEXT NOT NULL, note TEXT, $stamps)');
+    await db.execute('CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, '
+        'openingBalance REAL NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, $stamps)');
+    await db.execute('CREATE TABLE IF NOT EXISTS categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, createdAt TEXT NOT NULL)');
+    await db.execute('CREATE TABLE IF NOT EXISTS payment_methods (id TEXT PRIMARY KEY, name TEXT NOT NULL, createdAt TEXT NOT NULL)');
+    await db.execute('CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, opId TEXT NOT NULL UNIQUE, '
+        'entity TEXT NOT NULL, entityId TEXT NOT NULL, op TEXT NOT NULL, payload TEXT, attempts INTEGER NOT NULL DEFAULT 0, '
+        "status TEXT NOT NULL DEFAULT 'pending', lastError TEXT, createdAt TEXT NOT NULL)");
+    await db.execute('CREATE INDEX IF NOT EXISTS outbox_row ON outbox (entity, entityId)');
+    await db.execute('CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT)');
+  }
+
+  /// Old unsynced rows become outbox ops; old soft-deleted rows become delete ops and are removed.
+  static Future<void> _migrateLegacyFlags(DatabaseExecutor db) async {
+    for (final spec in [specExpense, specBudget, specGoal]) {
+      for (final r in await db.query(spec.table, where: 'deleted = 1', orderBy: 'updatedAt')) {
+        await Outbox.append(db, entity: spec.entity, id: r['id'] as String, op: 'delete');
+      }
+      await db.delete(spec.table, where: 'deleted = 1');
+      for (final r in await db.query(spec.table, where: 'synced = 0', orderBy: 'updatedAt')) {
+        await Outbox.append(db, entity: spec.entity, id: r['id'] as String, op: 'update', payload: spec.toData(r));
+      }
+    }
+  }
+
+  static FutureOr<void> onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       // Add budgets table
       await db.execute('''
@@ -150,6 +193,10 @@ class DBProvider {
     }
     if (oldVersion < 4) {
       await db.execute('ALTER TABLE expenses ADD COLUMN accountId TEXT');
+    }
+    if (oldVersion < 5) {
+      await _createV5Tables(db);
+      await _migrateLegacyFlags(db);
     }
   }
 

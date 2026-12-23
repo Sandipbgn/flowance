@@ -6,9 +6,15 @@ import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/export_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
+import 'package:flowance/core/services/notification_cache.dart';
 import 'package:flowance/core/services/preferences_service.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
+import 'package:flowance/core/repositories/catalog_repository.dart';
+import 'package:flowance/core/repositories/income_repository.dart';
+import 'package:flowance/models/account_model.dart';
+import 'package:flowance/models/catalog_models.dart';
 import 'package:flowance/models/expense_model.dart';
+import 'package:flowance/models/income_model.dart';
 import 'package:flowance/screens/catalog/manage_catalog_screen.dart';
 import 'package:flowance/screens/notifications/notifications_screen.dart';
 import 'package:flowance/screens/auth/register_screen.dart';
@@ -16,22 +22,54 @@ import 'package:flowance/screens/auth/register_screen.dart';
 class FakeApi extends FinanceApi {
   FakeApi() : super(ApiClient(AuthService()));
   List<Json> notes = [];
+  bool offline = false;
   @override
-  Future<List<Json>> categories({String? type}) async => type == 'income'
-      ? [{'id': 'i1', 'name': 'salary', 'userId': null}]
-      : [
-          {'id': 'c1', 'name': 'food', 'userId': null},
-          {'id': 'c2', 'name': 'pets', 'userId': 'u'},
-          for (var i = 0; i < 40; i++) {'id': 'x$i', 'name': 'extra $i', 'userId': 'u'},
-        ];
+  Future<List<Json>> notifications({bool unreadOnly = false}) async => offline ? throw Exception('offline') : notes;
   @override
-  Future<List<Json>> paymentMethods() async => [{'id': 'm1', 'name': 'cash', 'userId': null}];
+  Future<void> markNotificationRead(String id) async {
+    if (offline) throw Exception('offline');
+  }
   @override
-  Future<List<Json>> notifications({bool unreadOnly = false}) async => notes;
+  Future<void> markAllNotificationsRead() async {
+    if (offline) throw Exception('offline');
+  }
+}
+
+class FakeCats implements CategoryRepository, PaymentMethodRepository {
+  final List<Category> cats = [
+    Category(id: 'c2', name: 'pets', type: 'expense', createdAt: DateTime(2026)),
+    for (var i = 0; i < 40; i++) Category(id: 'x$i', name: 'extra $i', type: 'expense', createdAt: DateTime(2026)),
+  ];
+  final List<String> deleted = [];
   @override
-  Future<void> markNotificationRead(String id) async {}
+  Future<Category> createCategory(String name, String type) async {
+    final c = Category(id: 'new-${cats.length}', name: name, type: type, createdAt: DateTime(2026));
+    cats.add(c);
+    return c;
+  }
+
   @override
-  Future<void> markAllNotificationsRead() async {}
+  Future<List<Category>> getCategories({String? type}) async => cats.where((c) => type == null || c.type == type).toList();
+  @override
+  Future<bool> deleteCategory(String id) async {
+    deleted.add(id);
+    cats.removeWhere((c) => c.id == id);
+    return true;
+  }
+
+  @override
+  Future<PaymentMethod> createPaymentMethod(String name) async => PaymentMethod(id: 'm', name: name, createdAt: DateTime(2026));
+  @override
+  Future<List<PaymentMethod>> getPaymentMethods() async => [];
+  @override
+  Future<bool> deletePaymentMethod(String id) async => true;
+}
+
+class FakeIncomes implements IncomeRepository {
+  @override
+  Future<List<Income>> getIncomes({DateTime? startDate, DateTime? endDate, String? searchTerm}) async => [];
+  @override
+  noSuchMethod(Invocation i) => throw UnimplementedError();
 }
 
 class FakeRepo implements ExpenseRepository {
@@ -42,10 +80,13 @@ class FakeRepo implements ExpenseRepository {
 }
 
 /// Home page that pushes [page]; lets us test the real back button and pop.
-Widget host(FakeApi api, Widget page, {Map<String, WidgetBuilder>? routes}) => MultiProvider(
+Widget host(FakeApi api, Widget page, {Map<String, WidgetBuilder>? routes, FakeCats? cats}) => MultiProvider(
       providers: [
         Provider<FinanceApi>.value(value: api),
         Provider<ExpenseRepository>.value(value: FakeRepo()),
+        Provider<IncomeRepository>.value(value: FakeIncomes()),
+        Provider<CategoryRepository>.value(value: cats ??= FakeCats()),
+        Provider<PaymentMethodRepository>.value(value: cats),
         ChangeNotifierProvider(create: (_) => PreferencesService(api)),
         ChangeNotifierProvider(create: (_) => AuthService()),
       ],
@@ -74,12 +115,14 @@ void main() {
     final e = Expense(
         id: '1', amount: 5, description: 'a, "b"', category: ExpenseCategory.food, date: DateTime(2026, 1, 2),
         note: '=SUM(A1)', createdAt: DateTime(2026), updatedAt: DateTime(2026));
-    final csv = buildCsv([e], [{'date': '2026-01-03T00:00:00Z', 'category': 'salary', 'description': 'pay', 'amount': '100'}]);
+    final csv = buildCsv([e], [Income(id: 'i', amount: 100, description: 'pay', category: 'salary', date: DateTime(2026, 1, 3), createdAt: DateTime(2026), updatedAt: DateTime(2026))],
+        transfers: [Transfer(id: 't', fromAccountId: 'a', toAccountId: 'b', amount: 7, date: DateTime(2026, 1, 4))], accountNames: {'a': 'Cash'});
     final lines = csv.split('\r\n');
-    expect(lines.length, 3);
-    expect(lines[1], startsWith('2026-01-03,income,salary'));
-    expect(lines[2], contains('"a, ""b"""'));
-    expect(lines[2], contains("'=SUM(A1)"));
+    expect(lines.length, 4);
+    expect(lines[1], '2026-01-04,transfer,,From Cash to an account,7.0,,');
+    expect(lines[2], startsWith('2026-01-03,income,salary'));
+    expect(lines[3], contains('"a, ""b"""'));
+    expect(lines[3], contains("'=SUM(A1)"));
   });
 
   testWidgets('catalog: search, 40+ items, back button pops', (t) async {
@@ -138,6 +181,55 @@ void main() {
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('catalog: add and delete are local, work with no connection', (t) async {
+    await t.binding.setSurfaceSize(const Size(400, 800));
+    final cats = FakeCats();
+    await t.pumpWidget(host(FakeApi(), const ManageCatalogScreen(), cats: cats));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Add category'));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Name'), 'Gym');
+    await t.pump();
+    await t.tap(find.widgetWithText(ElevatedButton, 'Add "Gym"'));
+    await t.pumpAndSettle();
+    expect(cats.cats.map((c) => c.name), contains('gym'));
+    await t.enterText(find.byType(TextField).first, 'pets');
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Delete Pets'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'Delete'));
+    await t.pumpAndSettle();
+    expect(cats.deleted, ['c2']);
+  });
+
+  testWidgets('notifications: opens offline from the saved copy and queues read marks', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await NotificationCache.save([
+      {'id': 'a', 'type': 'budget_exceeded', 'severity': 'critical', 'message': 'Over food', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'readAt': null},
+    ], DateTime(2026, 1, 2, 9, 30));
+    final api = FakeApi()..offline = true;
+    await t.pumpWidget(host(api, const NotificationsScreen()));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(find.text('Over food'), findsOneWidget);
+    expect(find.byKey(const ValueKey('as-of')), findsOneWidget);
+    await t.tap(find.text('Mark all read'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('unread-dot')), findsNothing);
+    expect(await NotificationCache.pending(), {'*'});
+    // back online: the queued mark is sent and cleared on the next load
+    api.offline = false;
+    api.notes = [{'id': 'a', 'type': 'budget_exceeded', 'severity': 'critical', 'message': 'Over food', 'createdAt': DateTime.now().toUtc().toIso8601String(), 'readAt': 'x'}];
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    expect(await NotificationCache.pending(), isEmpty);
+    expect(find.byKey(const ValueKey('as-of')), findsNothing);
+    SharedPreferences.setMockInitialValues({});
   });
 
   testWidgets('notifications: empty state', (t) async {

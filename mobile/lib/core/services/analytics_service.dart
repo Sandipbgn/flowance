@@ -1,4 +1,6 @@
+import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
+import '../../models/income_model.dart';
 
 class AnalyticsService {
 
@@ -70,39 +72,81 @@ class AnalyticsService {
     }
   }
 
-  /// A report in the same shape as the server's /analytics/reports, built from local expenses
-  /// (no income: it is not stored on the phone). [expenses] should cover the previous period too.
-  static Map<String, dynamic> localReport(List<Expense> expenses, String period, DateTime ref) {
+  /// A report in the same shape as the server's /analytics/reports, built from local rows.
+  /// [expenses]/[incomes] should cover the previous period too. Transfers are never passed in:
+  /// they are neither income nor spending.
+  static Map<String, dynamic> localReport(List<Expense> expenses, String period, DateTime ref, {List<Income> incomes = const []}) {
     final (start, end) = periodRange(period, ref);
     final (pStart, pEnd) = periodRange(period, ref, -1);
-    bool within(Expense e, DateTime a, DateTime b) {
-      final d = DateTime(e.date.year, e.date.month, e.date.day);
+    bool within(DateTime date, DateTime a, DateTime b) {
+      final d = DateTime(date.year, date.month, date.day);
       return !d.isBefore(a) && !d.isAfter(b);
     }
 
-    final cur = expenses.where((e) => within(e, start, end)).toList();
-    final prev = expenses.where((e) => within(e, pStart, pEnd)).toList();
-    double sum(Iterable<Expense> l) => l.fold<double>(0, (t, e) => t + e.amount);
+    final cur = expenses.where((e) => within(e.date, start, end)).toList();
+    final prev = expenses.where((e) => within(e.date, pStart, pEnd)).toList();
+    final curInc = incomes.where((i) => within(i.date, start, end)).toList();
+    final prevInc = incomes.where((i) => within(i.date, pStart, pEnd)).toList();
+    double sum(Iterable<double> l) => l.fold<double>(0, (t, v) => t + v);
     final byCat = <String, double>{};
-    final byKey = <String, double>{};
+    final expByKey = <String, double>{}, incByKey = <String, double>{};
+    String key(DateTime d) => _iso(d).substring(0, period == 'yearly' ? 7 : 10);
     for (final e in cur) {
       byCat[e.categoryKey] = (byCat[e.categoryKey] ?? 0) + e.amount;
-      final k = _iso(e.date).substring(0, period == 'yearly' ? 7 : 10);
-      byKey[k] = (byKey[k] ?? 0) + e.amount;
+      expByKey[key(e.date)] = (expByKey[key(e.date)] ?? 0) + e.amount;
     }
-    final total = sum(cur), prevTotal = sum(prev);
+    for (final i in curInc) {
+      incByKey[key(i.date)] = (incByKey[key(i.date)] ?? 0) + i.amount;
+    }
+    final total = sum(cur.map((e) => e.amount)), prevTotal = sum(prev.map((e) => e.amount));
+    final inc = sum(curInc.map((i) => i.amount)), prevIncome = sum(prevInc.map((i) => i.amount));
+    double? change(double c, double p) => p > 0 ? (c - p) / p * 100 : null;
+    final keys = {...expByKey.keys, ...incByKey.keys}.toList()..sort();
     return {
       'period': period,
       'range': {'start': _iso(start), 'end': _iso(end)},
-      'totalIncome': 0,
+      'totalIncome': inc,
       'totalExpenses': total,
       'expensesByCategory': [for (final c in byCat.entries) {'category': c.key, 'total': c.value}],
-      'series': [for (final k in byKey.keys.toList()..sort()) {'key': k, 'income': 0, 'expenses': byKey[k]}],
+      'series': [for (final k in keys) {'key': k, 'income': incByKey[k] ?? 0, 'expenses': expByKey[k] ?? 0}],
       'previous': {
-        'totalIncome': 0,
+        'totalIncome': prevIncome,
         'totalExpenses': prevTotal,
-        'change': {'expenses': prevTotal > 0 ? (total - prevTotal) / prevTotal * 100 : null},
+        'change': {'expenses': change(total, prevTotal), 'income': change(inc, prevIncome)},
       },
+    };
+  }
+
+  /// Home data in the same shape as the server's /dashboard, from the rows of ONE month.
+  /// [budgets] are that month's. Latest = newest 10 expenses and income together.
+  static Map<String, dynamic> localDashboard(List<Expense> expenses, List<Income> incomes, List<Budget> budgets) {
+    final byCat = <String, double>{};
+    for (final e in expenses) {
+      byCat[e.categoryKey] = (byCat[e.categoryKey] ?? 0) + e.amount;
+    }
+    final recent = <({DateTime date, DateTime created, Map<String, dynamic> row})>[
+      for (final e in expenses)
+        (date: e.date, created: e.createdAt, row: {'id': e.id, 'type': 'expense', 'amount': e.amount, 'category': e.categoryKey, 'description': e.description, 'date': _iso(e.date)}),
+      for (final i in incomes)
+        (date: i.date, created: i.createdAt, row: {'id': i.id, 'type': 'income', 'amount': i.amount, 'category': i.category, 'description': i.description, 'date': _iso(i.date)}),
+    ]..sort((a, b) {
+        final c = b.date.compareTo(a.date);
+        return c != 0 ? c : b.created.compareTo(a.created);
+      });
+    return {
+      'totalExpenses': expenses.fold<double>(0, (s, e) => s + e.amount),
+      'totalIncome': incomes.fold<double>(0, (s, i) => s + i.amount),
+      'spendingByCategory': [for (final c in byCat.entries) {'category': c.key, 'total': c.value}],
+      'budgetUsage': [
+        for (final b in budgets)
+          {
+            'category': b.categoryKey,
+            'amount': b.amount,
+            'spent': byCat[b.categoryKey] ?? 0,
+            'percentUsed': b.amount > 0 ? (byCat[b.categoryKey] ?? 0) / b.amount * 100 : 0,
+          }
+      ],
+      'recentTransactions': [for (final r in recent.take(10)) r.row],
     };
   }
   // Generate spending patterns based on expense data

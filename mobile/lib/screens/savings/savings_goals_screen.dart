@@ -6,6 +6,7 @@ import '../../core/routes/app_router.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/saving_goal_model.dart';
 import '../../widgets/goal_widgets.dart';
+import '../../widgets/reload_on_sync.dart';
 import '../../widgets/ui.dart';
 
 enum _Sort { deadline, progress }
@@ -17,7 +18,10 @@ class SavingsGoalsScreen extends StatefulWidget {
   State<SavingsGoalsScreen> createState() => _SavingsGoalsScreenState();
 }
 
-class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
+class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> with ReloadOnSync {
+  @override
+  Future<void> reloadFromSync() => _load();
+
   List<SavingGoal> _goals = [];
   bool _loading = true;
   bool _failed = false;
@@ -136,7 +140,7 @@ class _SavingsGoalsScreenState extends State<SavingsGoalsScreen> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + MediaQuery.of(context).padding.bottom),
                     children: _failed
-                        ? [_message(Icons.cloud_off_outlined, 'Could not load your goals', 'Check your connection, then try again.', 'Try again', _load)]
+                        ? [_message(Icons.cloud_off_outlined, 'Could not load your goals', 'Something went wrong reading them from this phone.', 'Try again', _load)]
                         : _goals.isEmpty
                             ? [_message(Icons.savings_outlined, 'No goals yet', 'Pick something to save for, set a date, and see how much to put aside each month.', 'Create your first goal', _create)]
                             : _body(prefs, active, done),

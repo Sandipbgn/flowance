@@ -60,4 +60,43 @@ void main() {
       expect(p.formatDate(d), '03/07/2026');
     });
   });
+
+  group('PreferencesService offline-first', () {
+    test('a change made offline is kept, survives restart, and is pushed later (last write wins)', () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _PrefsApi()..down = true;
+      final p = PreferencesService(api);
+      expect(await p.update({'currency': 'USD'}), isFalse);
+      expect(await p.update({'notifications': {'budgetAlerts': false}}), isFalse);
+      expect(p.currency, 'USD'); // applied locally at once
+      expect(p.hasPending, isTrue);
+
+      final restarted = PreferencesService(api);
+      await restarted.load(); // still offline: cache + queue restored, nothing overwritten
+      expect(restarted.currency, 'USD');
+      expect(restarted.hasPending, isTrue);
+
+      api.down = false;
+      api.server = {'currency': 'EUR', 'theme': 'dark'}; // older server copy
+      expect(await restarted.flush(), isTrue);
+      expect(api.sent.single, {'currency': 'USD', 'notifications': {'budgetAlerts': false}});
+      expect(restarted.currency, 'USD');
+      expect(restarted.hasPending, isFalse);
+    });
+  });
+}
+
+class _PrefsApi extends FinanceApi {
+  _PrefsApi() : super(ApiClient(AuthService()));
+  bool down = false;
+  Map<String, dynamic> server = {};
+  final sent = <Map<String, dynamic>>[];
+  @override
+  Future<Map<String, dynamic>> preferences() async => down ? throw Exception('offline') : server;
+  @override
+  Future<Map<String, dynamic>> updatePreferences(Map<String, dynamic> changes) async {
+    if (down) throw Exception('offline');
+    sent.add(changes);
+    return {...server, ...changes};
+  }
 }

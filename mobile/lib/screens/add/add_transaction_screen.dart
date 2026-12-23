@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/repositories/account_repository.dart';
+import '../../core/repositories/catalog_repository.dart';
 import '../../core/repositories/expense_repository.dart';
-import '../../core/services/account_cache.dart';
-import '../../core/services/api_client.dart';
-import '../../core/services/finance_api.dart';
+import '../../core/repositories/income_repository.dart';
+import '../../core/repositories/transfer_repository.dart';
+import '../../core/services/last_account.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/account_model.dart';
 import '../../models/expense_model.dart';
+import '../../models/income_model.dart';
 import '../../widgets/account_widgets.dart';
 import '../../widgets/category_picker.dart';
 import '../../widgets/ui.dart';
@@ -30,8 +33,11 @@ class AddTransactionScreen extends StatefulWidget {
 }
 
 class _AddTransactionScreenState extends State<AddTransactionScreen> {
-  static const _expenseDefaults = ['food', 'transportation', 'utilities', 'entertainment', 'healthcare', 'personal', 'other'];
-  static const _incomeDefaults = ['salary', 'freelance', 'business', 'gift', 'interest', 'other'];
+  // System defaults ship in the app (same names as the server's); user-created ones come from the local DB.
+  static const _expenseCommon = ['food', 'transportation', 'utilities', 'entertainment', 'healthcare', 'personal', 'other'];
+  static const _expenseDefaults = [..._expenseCommon, 'housing', 'insurance', 'education', 'savings', 'debt'];
+  static const _incomeCommon = ['salary', 'freelance', 'business', 'gift', 'investment', 'other'];
+  static const _incomeDefaults = _incomeCommon;
   static const _payDefaults = ['cash', 'card', 'bank transfer', 'mobile wallet'];
 
   late bool _income = widget.income || widget.incomeData != null;
@@ -41,7 +47,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   bool get _editing => widget.expenseId != null || widget.incomeData != null || widget.transferData != null;
   // Accounts: Income gets an optional account; Transfer needs a From and a To.
   List<Account> _accounts = [];
-  bool _accountsOffline = false;
   String? _accountId, _fromId, _toId, _lastUsedId;
   String _amount = '0';
   String? _category;
@@ -83,16 +88,15 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _loadAccounts() async {
-    final r = await loadAccounts(context.read<FinanceApi>());
+    final all = await context.read<AccountRepository>().getAccounts();
     final last = await lastUsedAccountId();
     if (!mounted) return;
     setState(() {
-      _accounts = r.accounts;
-      _accountsOffline = r.offline;
+      _accounts = all;
       _lastUsedId = last;
       if (!_editing) {
-        _accountId = defaultAccount(r.accounts, last)?.id;
-        final d = transferDefaults(r.accounts, last);
+        _accountId = defaultAccount(all, last)?.id;
+        final d = transferDefaults(all, last);
         _fromId = d.$1;
         _toId = d.$2;
       }
@@ -103,10 +107,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   /// [side]: 'from' | 'to' | null (the Income account chip).
   Future<void> _pickAccount(String? side) async {
-    if (_accountsOffline) {
-      _toast(kOfflineAccountMsg);
-      if (_accounts.isEmpty) return;
-    }
     final prefs = context.read<PreferencesService>();
     final current = side == 'from' ? _fromId : (side == 'to' ? _toId : _accountId);
     final r = await showAccountPicker(
@@ -206,7 +206,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   Future<void> _loadHistory() async {
     List<String> expC = [], expP = [], incC = [], incP = [];
     final repo = context.read<ExpenseRepository>();
-    final api = context.read<FinanceApi>();
+    final incomes = context.read<IncomeRepository>();
     try {
       final list = await repo.getExpenses();
       list.sort((a, b) => b.date.compareTo(a.date));
@@ -215,11 +215,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       expP = [for (final e in recent) if ((e.paymentMethod ?? '').isNotEmpty) e.paymentMethod!];
     } catch (_) {}
     try {
-      final list = await api.incomes();
-      list.sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
+      final list = await incomes.getIncomes();
+      list.sort((a, b) => b.date.compareTo(a.date));
       final recent = list.take(300);
-      incC = [for (final i in recent) '${i['category']}'];
-      incP = [for (final i in recent) if ('${i['receivingMethod'] ?? ''}'.isNotEmpty) '${i['receivingMethod']}'];
+      incC = [for (final i in recent) i.category];
+      incP = [for (final i in recent) if ((i.receivingMethod ?? '').isNotEmpty) i.receivingMethod!];
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -241,27 +241,27 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _loadCatalog() async {
-    final api = context.read<FinanceApi>();
-    Future<List<String>> names(Future<List<Map<String, dynamic>>> f, List<String> fallback) async {
-      try {
-        final list = (await f).map((c) => '${c['name'] ?? ''}'.trim()).where((n) => n.isNotEmpty).toList();
-        return list.isEmpty ? fallback : list;
-      } catch (_) {
-        return fallback;
-      }
+    final cats = context.read<CategoryRepository>();
+    final pays = context.read<PaymentMethodRepository>();
+    List<String> merge(List<String> defaults, Iterable<String> custom) {
+      final seen = {for (final d in defaults) d.toLowerCase()};
+      return [...defaults, for (final c in custom) if (c.trim().isNotEmpty && seen.add(c.trim().toLowerCase())) c.trim()];
     }
 
     List<String> ordered(List<String> all, List<String> common) => [
           ...common.where(all.contains),
           ...(all.where((c) => !common.contains(c)).toList()..sort()),
         ];
-    final exp = ordered(await names(api.categories(type: 'expense'), _expenseDefaults), _expenseDefaults);
-    final inc = ordered(await names(api.categories(type: 'income'), _incomeDefaults), _incomeDefaults);
-    final pay = await names(api.paymentMethods(), _payDefaults);
+    var exp = _expenseDefaults.toList(), inc = _incomeDefaults.toList(), pay = _payDefaults.toList();
+    try {
+      exp = merge(_expenseDefaults, [for (final c in await cats.getCategories(type: 'expense')) c.name]);
+      inc = merge(_incomeDefaults, [for (final c in await cats.getCategories(type: 'income')) c.name]);
+      pay = merge(_payDefaults, [for (final m in await pays.getPaymentMethods()) m.name]);
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
-      _expenseCats = exp;
-      _incomeCats = inc;
+      _expenseCats = ordered(exp, _expenseCommon);
+      _incomeCats = ordered(inc, _incomeCommon);
       _methods = pay;
       if (!_cats.contains(_category)) _category = _cats.first;
       if (!_methods.contains(_payment)) _payment = _methods.first;
@@ -290,18 +290,18 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<String?> _create(String name, {required bool payment}) async {
-    final api = context.read<FinanceApi>();
+    final String saved;
     try {
-      payment ? await api.createPaymentMethod(name) : await api.createCategory(name, _income ? 'income' : 'expense');
-    } on ApiException catch (e) {
-      return e.message;
+      saved = payment
+          ? (await context.read<PaymentMethodRepository>().createPaymentMethod(name)).name
+          : (await context.read<CategoryRepository>().createCategory(name, _income ? 'income' : 'expense')).name;
     } catch (_) {
-      return 'Could not add it. Check your connection and try again.';
+      return 'Could not add it. Please try again.';
     }
     if (!mounted) return null;
     setState(() {
       final list = payment ? _methods : _cats;
-      if (!list.contains(name)) list.add(name);
+      if (!list.contains(saved)) list.add(saved);
     });
     return null;
   }
@@ -376,40 +376,35 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final name = _category ?? '';
     try {
       if (_transfer) {
-        final api = context.read<FinanceApi>();
+        final repo = context.read<TransferRepository>();
         if (_editing) {
-          await api.updateTransfer(_editingId!, {
-            'fromAccountId': _fromId,
-            'toAccountId': _toId,
-            'amount': _value,
-            'date': _date.toIso8601String().substring(0, 10),
-            'note': note,
-          });
+          final saved = await repo.updateTransfer(
+              Transfer(id: _editingId!, fromAccountId: _fromId!, toAccountId: _toId!, amount: _value, date: _date, note: note));
+          if (saved == null) throw Exception('not saved');
         } else {
-          await api.createTransfer(fromAccountId: _fromId!, toAccountId: _toId!, amount: _value, date: _date, note: note);
+          await repo.createTransfer(fromAccountId: _fromId!, toAccountId: _toId!, amount: _value, date: _date, note: note);
         }
         await setLastUsedAccountId(_fromId);
-      } else if (_income && _editing) {
-        await context.read<FinanceApi>().updateIncome(_editingId!, {
-          'amount': _value,
-          'description': note.isEmpty ? capitalize(name) : note,
-          'category': name,
-          'date': _date.toIso8601String().substring(0, 10),
-          if (_payment != null) 'receivingMethod': _payment,
-          'note': note,
-          'accountId': _accountId,
-        });
-        await setLastUsedAccountId(_accountId);
       } else if (_income) {
-        await context.read<FinanceApi>().createIncome(
-              amount: _value,
-              description: note.isEmpty ? capitalize(name) : note,
-              category: name,
-              date: _date,
-              receivingMethod: _payment,
-              note: note.isEmpty ? null : note,
-              accountId: _accountId,
-            );
+        final repo = context.read<IncomeRepository>();
+        final now = DateTime.now();
+        final built = Income(
+          id: _editingId ?? '',
+          amount: _value,
+          description: note.isEmpty ? capitalize(name) : note,
+          category: name,
+          date: _date,
+          receivingMethod: _payment,
+          note: note.isEmpty ? null : note,
+          accountId: _accountId,
+          createdAt: now,
+          updatedAt: now,
+        );
+        if (_editing) {
+          if (await repo.updateIncome(built) == null) throw Exception('not saved');
+        } else {
+          await repo.createIncome(built);
+        }
         await setLastUsedAccountId(_accountId);
       } else {
         final (cat, custom) = Expense.parseCategory(name);
@@ -433,9 +428,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       return true;
     } catch (e) {
       if (mounted) {
-        _toast(_transfer
-            ? (e is ApiException ? e.message : 'Transfers need a connection for now. Connect and try again.')
-            : 'Could not save. Check your connection and try again.');
+        _toast('Could not save. Please try again.');
       }
       return false;
     } finally {
@@ -480,13 +473,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           Text(n == 0 ? 'Add two accounts to move money' : 'Add one more account to move money', style: theme.textTheme.titleMedium),
           const SizedBox(height: 4),
           Text(
-            _accountsOffline
-                ? kOfflineAccountMsg
-                : (n == 0 ? 'A transfer needs a From and a To account, for example Cash and Bank.' : 'You have one account. A transfer needs a second one to move money to.'),
+            n == 0 ? 'A transfer needs a From and a To account, for example Cash and Bank.' : 'You have one account. A transfer needs a second one to move money to.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          FilledButton(onPressed: _accountsOffline ? null : _addAccount, child: const Text('Add account')),
+          FilledButton(onPressed: _addAccount, child: const Text('Add account')),
         ]),
       );
     }
@@ -537,7 +528,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           child: Text(
             '${prefs.formatMoney(_value)} is more than ${from!.name} holds (${prefs.formatMoney(from.balance)}). You can still save.',
             key: const ValueKey('transfer_warn'),
-            style: TextStyle(color: AppTheme.warningColor, fontSize: 12.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(color: AppTheme.warningColor, fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
     ]);

@@ -123,7 +123,11 @@ class _CreateSavingGoalScreenState extends State<CreateSavingGoalScreen> {
     try {
       final repo = context.read<SavingGoalRepository>();
       final now = DateTime.now();
-      final base = _existing ??
+      // Editing starts from the goal as stored NOW, not as it was when the form opened: money added (or a sync
+      // that arrived) in between must not be overwritten by the old balance.
+      final current = _editing ? await repo.getSavingGoalById(widget.goalId!) : null;
+      if (_editing && current == null) throw Exception('goal is gone');
+      final base = current ??
           SavingGoal(id: '', name: '', targetAmount: 0, currentAmount: _startV, targetDate: _date, createdAt: now, updatedAt: now);
       final goal = base.copyWith(name: _name.text.trim(), targetAmount: _targetV, targetDate: _date, iconName: _style.encode());
       final saved = _editing ? await repo.updateSavingGoal(goal) : await repo.createSavingGoal(goal);

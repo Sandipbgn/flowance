@@ -7,6 +7,7 @@ import '../../core/routes/app_router.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/saving_goal_model.dart';
 import '../../widgets/goal_widgets.dart';
+import '../../widgets/reload_on_sync.dart';
 import '../../widgets/ui.dart';
 
 class SavingGoalDetailsScreen extends StatefulWidget {
@@ -17,7 +18,10 @@ class SavingGoalDetailsScreen extends StatefulWidget {
   State<SavingGoalDetailsScreen> createState() => _SavingGoalDetailsScreenState();
 }
 
-class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> {
+class _SavingGoalDetailsScreenState extends State<SavingGoalDetailsScreen> with ReloadOnSync {
+  @override
+  Future<void> reloadFromSync() => _busy ? Future.value() : _load();
+
   SavingGoal? _goal;
   bool _loading = true;
   bool _failed = false;

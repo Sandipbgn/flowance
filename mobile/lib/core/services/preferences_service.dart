@@ -6,11 +6,12 @@ import '../constants/currencies.dart';
 import 'finance_api.dart';
 
 /// User settings (currency, date format, theme, notification toggles).
-/// Source of truth is the server (`/users/preferences`); a copy is cached
-/// locally so the app themes and formats correctly offline.
+/// Local first: changes apply and persist on the phone at once, and are pushed to
+/// `/users/preferences` whenever the server is reachable (last write wins).
 class PreferencesService extends ChangeNotifier {
   static final _log = Logger('PreferencesService');
   static const _cacheKey = 'preferences';
+  static const _pendingKey = 'preferences_pending';
   static const dateFormats = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'];
 
   final FinanceApi _api;
@@ -66,7 +67,16 @@ class PreferencesService extends ChangeNotifier {
         'notifications': {'budgetAlerts': budgetAlerts, 'summaryReminders': summaryReminders},
       };
 
-  /// Loads the cached copy first (instant, offline-safe), then refreshes from the server.
+  /// Changes not yet accepted by the server (merged; the newest value per key wins).
+  Map<String, dynamic> _pending = {};
+  bool _flushing = false;
+  bool get hasPending => _pending.isNotEmpty;
+
+  Future<void> _savePending(SharedPreferences prefs) =>
+      _pending.isEmpty ? prefs.remove(_pendingKey) : prefs.setString(_pendingKey, json.encode(_pending));
+
+  /// Loads the cached copy first (instant, offline-safe), pushes anything still unsent, then refreshes
+  /// from the server. Unsent local changes are never overwritten by an older server copy.
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -76,7 +86,14 @@ class PreferencesService extends ChangeNotifier {
         if (c is Map<String, dynamic>) _apply(c);
         notifyListeners();
       }
+      final p = prefs.getString(_pendingKey);
+      if (p != null && _pending.isEmpty) {
+        final m = json.decode(p);
+        if (m is Map<String, dynamic>) _pending = m;
+      }
+      if (_pending.isNotEmpty && !await flush()) return;
       final fresh = await _api.preferences();
+      if (_pending.isNotEmpty) return; // edited while loading: keep the local value
       _apply(fresh);
       await prefs.setString(_cacheKey, json.encode(toJson()));
       notifyListeners();
@@ -85,19 +102,44 @@ class PreferencesService extends ChangeNotifier {
     }
   }
 
-  /// Applies [changes] locally right away, then saves to the server.
-  /// Returns false (keeping the local change cached) if the server call fails.
+  /// Applies [changes] locally right away (and remembers them across restarts), then pushes when online.
+  /// Returns false when the push did not happen yet; the change stays queued and is sent later (last write wins).
   Future<bool> update(Map<String, dynamic> changes) async {
     _apply(changes);
     notifyListeners();
+    for (final e in changes.entries) {
+      final v = e.value;
+      _pending[e.key] = v is Map && _pending[e.key] is Map ? {..._pending[e.key] as Map, ...v} : v;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_cacheKey, json.encode(toJson()));
+    await _savePending(prefs);
+    return flush();
+  }
+
+  /// Sends queued changes. Safe to call at any time (e.g. after a successful sync); true when nothing is left.
+  Future<bool> flush() async {
+    if (_pending.isEmpty) return true;
+    if (_flushing) return false;
+    _flushing = true;
     try {
-      _apply(await _api.updatePreferences(changes));
-      return true;
-    } catch (e) {
-      _log.warning('Saving preferences failed: $e');
+      final sent = json.encode(_pending);
+      final saved = await _api.updatePreferences(Map<String, dynamic>.from(_pending));
+      if (json.encode(_pending) == sent) {
+        _pending = {};
+        _apply(saved); // the server's merged copy wins when nothing newer was typed meanwhile
+        final prefs = await SharedPreferences.getInstance();
+        await _savePending(prefs);
+        await prefs.setString(_cacheKey, json.encode(toJson()));
+        notifyListeners();
+        return true;
+      }
       return false;
+    } catch (e) {
+      _log.warning('Saving preferences failed (will retry): $e');
+      return false;
+    } finally {
+      _flushing = false;
     }
   }
 
@@ -107,7 +149,10 @@ class PreferencesService extends ChangeNotifier {
     dateFormat = 'YYYY-MM-DD';
     theme = 'system';
     budgetAlerts = summaryReminders = true;
-    (await SharedPreferences.getInstance()).remove(_cacheKey);
+    _pending = {};
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_cacheKey);
+    await prefs.remove(_pendingKey);
     notifyListeners();
   }
 }

@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/repositories/budget_repository.dart';
-import '../../core/services/finance_api.dart';
+import '../../core/repositories/catalog_repository.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
@@ -87,7 +87,7 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
     final args = ModalRoute.of(context)?.settings.arguments;
     final map = args is Map ? args : const {};
     final repo = context.read<BudgetRepository>();
-    final api = context.read<FinanceApi>();
+    final catalog = context.read<CategoryRepository>();
 
     final c = map['category'];
     if (c is ExpenseCategory) _category = c.name;
@@ -102,9 +102,9 @@ class _CreateBudgetScreenState extends State<CreateBudgetScreen> {
         if (b != null) await _loadExisting(b);
       }
       try {
-        final names = (await api.categories(type: 'expense')).map((e) => '${e['name'] ?? ''}'.trim()).where((n) => n.isNotEmpty).toList();
+        final names = (await catalog.getCategories(type: 'expense')).map((c) => c.name.trim()).where((n) => n.isNotEmpty).toList();
         if (names.isNotEmpty) _cats = {...names, ..._defaults}.toList()..sort();
-      } catch (_) {} // offline: the built-in categories still work
+      } catch (_) {} // the built-in categories still work
       if (_category != null && !_cats.contains(_category)) _cats = [..._cats, _category!];
     } catch (_) {
       _error = 'Could not load this budget. Go back and try again.';

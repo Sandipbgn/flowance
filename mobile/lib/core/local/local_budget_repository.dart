@@ -1,5 +1,6 @@
 import 'package:uuid/uuid.dart';
-import 'package:sqflite/sqflite.dart';
+import 'entity_specs.dart';
+import 'local_store.dart';
 import '../local/db_provider.dart';
 import '../repositories/budget_repository.dart';
 import '../../models/budget_model.dart';
@@ -7,9 +8,12 @@ import '../../models/expense_model.dart';
 
 class LocalBudgetRepository implements BudgetRepository {
   final DBProvider dbProvider;
+  final LocalStore _store;
   final Uuid uuid = const Uuid();
 
-  LocalBudgetRepository({DBProvider? provider}) : dbProvider = provider ?? DBProvider();
+  LocalBudgetRepository({DBProvider? provider})
+      : dbProvider = provider ?? DBProvider(),
+        _store = LocalStore(provider);
 
   static Budget _fromRow(Map<String, Object?> map) {
     final (cat, custom) = Expense.parseCategory(map['category'] as String?);
@@ -27,10 +31,9 @@ class LocalBudgetRepository implements BudgetRepository {
 
   @override
   Future<Budget?> createBudget(Budget budget) async {
-    final db = await dbProvider.database;
     final id = budget.id.isNotEmpty ? budget.id : uuid.v4();
     final now = DateTime.now();
-    final record = {
+    await _store.create(specBudget, {
       'id': id,
       'amount': budget.amount,
       'category': budget.categoryKey,
@@ -38,25 +41,17 @@ class LocalBudgetRepository implements BudgetRepository {
       'year': budget.year,
       'createdAt': now.toIso8601String(),
       'updatedAt': now.toIso8601String(),
-      'synced': 0,
-      'deleted': 0,
-    };
-
-    await db.insert('budgets', record, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
     return budget.copyWith(id: id, createdAt: now, updatedAt: now);
   }
 
   @override
-  Future<bool> deleteBudget(String id) async {
-    final db = await dbProvider.database;
-    final count = await db.update('budgets', {'deleted': 1, 'synced': 0, 'updatedAt': DateTime.now().toIso8601String()}, where: 'id = ?', whereArgs: [id]);
-    return count > 0;
-  }
+  Future<bool> deleteBudget(String id) => _store.remove(specBudget, id);
 
   @override
   Future<Budget?> getBudgetById(String id) async {
     final db = await dbProvider.database;
-    final results = await db.query('budgets', where: 'id = ? AND deleted = 0', whereArgs: [id]);
+    final results = await db.query('budgets', where: 'id = ?', whereArgs: [id]);
     if (results.isEmpty) return null;
     final map = results.first;
     return _fromRow(map);
@@ -65,7 +60,7 @@ class LocalBudgetRepository implements BudgetRepository {
   @override
   Future<List<Budget>> getBudgets({ExpenseCategory? category, int? month, int? year}) async {
     final db = await dbProvider.database;
-    final whereClauses = <String>['deleted = 0'];
+    final whereClauses = <String>[];
     final whereArgs = <dynamic>[];
     if (category != null) {
       whereClauses.add('category = ?');
@@ -79,25 +74,21 @@ class LocalBudgetRepository implements BudgetRepository {
       whereClauses.add('year = ?');
       whereArgs.add(year);
     }
-    final where = whereClauses.join(' AND ');
+    final where = whereClauses.isEmpty ? null : whereClauses.join(' AND ');
     final results = await db.query('budgets', where: where, whereArgs: whereArgs);
     return results.map(_fromRow).toList();
   }
 
   @override
   Future<Budget?> updateBudget(Budget budget) async {
-    final db = await dbProvider.database;
     final updated = budget.copyWith(updatedAt: DateTime.now());
-    final record = {
+    final ok = await _store.update(specBudget, updated.id, {
       'amount': updated.amount,
       'category': updated.categoryKey,
       'month': updated.month,
       'year': updated.year,
       'updatedAt': updated.updatedAt.toIso8601String(),
-      'synced': 0,
-      'deleted': 0,
-    };
-    final count = await db.update('budgets', record, where: 'id = ?', whereArgs: [updated.id]);
-    return count > 0 ? updated : null;
+    });
+    return ok ? updated : null;
   }
 }

@@ -18,6 +18,7 @@ import '../../screens/profile/preferences_screen.dart';
 import '../../screens/add/add_transaction_screen.dart';
 import '../../screens/activity/activity_screen.dart';
 import '../../screens/accounts/accounts_screen.dart';
+import '../../screens/sync/sync_screen.dart';
 
 class AppRouter {
   // Used by MaterialApp.onGenerateRoute: every Navigator.pushNamed in the app lands here.
@@ -87,6 +88,8 @@ class AppRouter {
         return page(const NotificationsScreen());
       case AppRoutes.preferences:
         return page(const PreferencesScreen());
+      case AppRoutes.syncStatus:
+        return page(const SyncScreen());
       default:
         return page(Scaffold(
           appBar: AppBar(title: const Text('Page not found')),
@@ -121,6 +124,7 @@ class AppRoutes {
   static const String manageCatalog = '/catalog';
   static const String notifications = '/notifications';
   static const String preferences = '/profile/preferences';
+  static const String syncStatus = '/sync';
 
   // Savings routes
   static const String savings = '/savings';

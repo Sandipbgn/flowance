@@ -9,9 +9,12 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/services/sync_service.dart';
 import '../../models/user_model.dart';
+import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/expense_repository.dart';
+import '../../core/repositories/income_repository.dart';
+import '../../core/repositories/transfer_repository.dart';
 import '../../core/services/export_service.dart';
-import '../../core/services/finance_api.dart';
+import '../sync/sync_screen.dart' show syncSubtitle;
 import '../../widgets/settings_widgets.dart';
 import '../../widgets/ui.dart';
 import 'profile_logic.dart';
@@ -58,7 +61,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _isLoading = true);
     try {
-      await syncService.clearLocalData();
+      // The user has already seen the unsynced-changes warning (or there are none): do not push again.
+      await syncService.clearLocalData(pushFirst: false);
       await preferences.reset();
       await authService.logout();
       if (!mounted) return;
@@ -76,39 +80,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _confirmDeleteAccount() {
+    final st = context.read<SyncEngine>().status.value;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const _DeleteAccountDialog(),
+      builder: (_) => _DeleteAccountDialog(unsynced: st.pending + st.failed),
     );
   }
 
-  void _confirmLogout() {
-    showDialog(
+  /// Signing out wipes this phone's data, so changes that never reached the server must be flagged first.
+  Future<void> _confirmLogout({String? note}) async {
+    final engine = context.read<SyncEngine>();
+    final st = engine.status.value;
+    final unsynced = st.pending + st.failed;
+    final choice = await showDialog<String>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Sign out?'),
-          content: const Text('Sign out of Flowance on this device? Data not yet synced will be pushed first; your account and data stay safe on the server.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                _logout();
-              },
-              child: Text(
-                'Sign out',
-                style: TextStyle(color: AppTheme.money(context, income: false)),
-              ),
-            ),
-          ],
-        );
-      },
+      builder: (c) => AlertDialog(
+        title: Text(unsynced == 0 ? 'Sign out?' : 'Unsynced changes'),
+        content: Text(unsynced == 0
+            ? 'Sign out of Flowance on this device? Everything is synced; your account and data stay safe on the server.'
+            : '${note == null ? '' : '$note\n\n'}$unsynced change${unsynced == 1 ? ' has' : 's have'} not synced and will be lost if you sign out now.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, 'cancel'), child: const Text('Cancel')),
+          if (unsynced > 0) TextButton(onPressed: () => Navigator.pop(c, 'sync'), child: const Text('Sync first')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, 'out'),
+            child: Text(unsynced > 0 ? 'Sign out anyway' : 'Sign out', style: TextStyle(color: AppTheme.money(c, income: false))),
+          ),
+        ],
+      ),
     );
+    if (!mounted) return;
+    if (choice == 'out') return _logout();
+    if (choice != 'sync') return;
+    setState(() => _isLoading = true);
+    // ponytail: fixed 15 s cap; offline just times out into the warning again.
+    await engine.syncNow().timeout(const Duration(seconds: 15), onTimeout: () {});
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    final after = engine.status.value;
+    if (after.pending + after.failed == 0) return _logout();
+    await _confirmLogout(note: 'Could not finish syncing. Are you online?');
   }
 
   void _toast(String msg) => ScaffoldMessenger.of(context)
@@ -124,6 +136,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _changePassword() async {
     final auth = context.read<AuthService>();
+    // Signing out wipes this phone: push what is waiting first, and warn if it cannot be pushed.
+    final engine = context.read<SyncEngine>();
+    if (engine.status.value.pending + engine.status.value.failed > 0) {
+      await engine.syncNow().timeout(const Duration(seconds: 10), onTimeout: () {});
+      final st = engine.status.value, n = st.pending + st.failed;
+      if (!mounted) return;
+      if (n > 0) {
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('Unsynced changes'),
+            content: Text('$n change${n == 1 ? ' has' : 's have'} not synced and will be lost when changing your password signs you out. Connect to the internet and sync first, or continue anyway.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Continue anyway')),
+            ],
+          ),
+        );
+        if (go != true || !mounted) return;
+      }
+    }
     if (await showChangePasswordSheet(context) != true || !mounted) return;
     // The server signs every device out on a password change, so sign in again with the new one.
     await auth.logout();
@@ -142,7 +175,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
-      final n = await exportTransactions(context.read<ExpenseRepository>(), context.read<FinanceApi>());
+      final n = await exportTransactions(
+          context.read<ExpenseRepository>(), context.read<IncomeRepository>(), context.read<TransferRepository>(), context.read<AccountRepository>());
       if (mounted && n == 0) _toast('You have no transactions to export yet.');
     } catch (_) {
       if (mounted) _toast('Could not export your data. Try again.');
@@ -215,8 +249,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 20),
                   _group('Account', [
-                    _row(Icons.person_outline, 'Edit profile', _editProfile),
-                    _row(Icons.lock_outline, 'Change password', _changePassword),
+                    _row(Icons.person_outline, 'Edit profile', _editProfile, subtitle: 'Needs an internet connection'),
+                    _row(Icons.lock_outline, 'Change password', _changePassword, subtitle: 'Needs an internet connection'),
                     _row(Icons.tune, 'Preferences', () => nav.pushNamed(AppRoutes.preferences)),
                     _row(Icons.category_outlined, 'Categories & payment methods',
                         () => nav.pushNamed(AppRoutes.manageCatalog)),
@@ -224,6 +258,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _row(Icons.savings_outlined, 'Saving goals', () => nav.pushNamed(AppRoutes.savings)),
                     _row(Icons.notifications_outlined, 'Notifications',
                         () => nav.pushNamed(AppRoutes.notifications)),
+                    ValueListenableBuilder<SyncStatus>(
+                      valueListenable: context.read<SyncEngine>().status,
+                      builder: (_, st, __) => _row(Icons.sync, 'Sync', () => nav.pushNamed(AppRoutes.syncStatus),
+                          subtitle: syncSubtitle(st)),
+                    ),
                   ]),
                   const SizedBox(height: 20),
                   Builder(builder: (context) {
@@ -279,7 +318,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 20),
                   _group('Data & privacy', [
                     _row(Icons.ios_share, 'Export my data', _export,
-                        subtitle: _exporting ? 'Preparing your file…' : 'Share all transactions as a CSV file'),
+                        subtitle: _exporting ? 'Preparing your file…' : 'Share all transactions on this phone as a CSV file'),
                     _row(Icons.delete_outline, 'Delete account and data', _confirmDeleteAccount,
                         color: red, subtitle: 'Permanently erases your account from our servers'),
                   ]),
@@ -320,7 +359,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _DeleteAccountDialog extends StatefulWidget {
-  const _DeleteAccountDialog();
+  final int unsynced;
+  const _DeleteAccountDialog({this.unsynced = 0});
 
   @override
   State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
@@ -394,6 +434,11 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           const Text(
             'This action cannot be undone. All of your data on the server—including your account, expenses, income, budgets, notifications, and settings—will be permanently deleted.',
           ),
+          if (widget.unsynced > 0) ...[
+            const SizedBox(height: 12),
+            Text('${widget.unsynced} change${widget.unsynced == 1 ? ' has' : 's have'} not synced and will be lost.',
+                style: TextStyle(color: AppTheme.money(context, income: false), fontWeight: FontWeight.w600)),
+          ],
           const SizedBox(height: 16),
           TextField(inputFormatters: [LengthLimitingTextInputFormatter(10)],
             controller: _typed,

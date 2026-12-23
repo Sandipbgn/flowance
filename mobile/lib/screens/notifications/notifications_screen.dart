@@ -4,6 +4,7 @@ import '../../core/constants/app_theme.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/finance_api.dart';
+import '../../core/services/notification_cache.dart';
 import '../../core/services/preferences_service.dart';
 import '../../widgets/ui.dart';
 
@@ -22,6 +23,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _loading = true;
   bool _markingAll = false;
   String? _error;
+  DateTime? _asOf; // when the shown list was fetched
+  bool _offline = false; // the shown list is the saved copy
 
   @override
   void initState() {
@@ -29,28 +32,70 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _load();
   }
 
+  /// Sends read-marks queued while offline. A 4xx means the server will never accept it, so it is dropped.
+  Future<void> _flushPending(FinanceApi api) async {
+    final p = await NotificationCache.pending();
+    if (p.isEmpty) return;
+    final sent = <String>{};
+    Future<void> send(Future<void> Function() f, Iterable<String> ids) async {
+      try {
+        await f();
+        sent.addAll(ids);
+      } on ApiException catch (e) {
+        if (e.status < 400 || e.status >= 500 || e.status == 429) rethrow;
+        sent.addAll(ids);
+      }
+    }
+
+    try {
+      if (p.contains('*')) {
+        await send(api.markAllNotificationsRead, p);
+      } else {
+        for (final id in p) {
+          await send(() => api.markNotificationRead(id), [id]);
+        }
+      }
+    } finally {
+      await NotificationCache.clearPending(sent);
+    }
+  }
+
+  /// Shows the saved copy at once (works offline), then refreshes from the server when reachable.
   Future<void> _load() async {
+    final api = context.read<FinanceApi>();
     setState(() {
-      _loading = true;
+      _loading = _items.isEmpty;
       _error = null;
     });
+    if (_items.isEmpty) {
+      final c = await NotificationCache.load();
+      if (!mounted) return;
+      if (c.items.isNotEmpty) {
+        setState(() {
+          _items = c.items;
+          _asOf = c.asOf;
+          _offline = true;
+          _loading = false;
+        });
+      }
+    }
     try {
-      final items = await context.read<FinanceApi>().notifications();
+      await _flushPending(api);
+      final items = await api.notifications();
+      final now = DateTime.now();
+      await NotificationCache.save(items, now);
       if (!mounted) return;
       setState(() {
         _items = items;
+        _asOf = now;
+        _offline = false;
         _loading = false;
       });
-    } on ApiException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load notifications. Check your connection and retry.';
+        _offline = _items.isNotEmpty;
+        _error = e is ApiException ? e.message : 'Could not load notifications. You may be offline; retry when you are connected.';
         _loading = false;
       });
     }
@@ -63,38 +108,43 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(m)));
 
+  Future<void> _persist() async {
+    if (_asOf != null) await NotificationCache.save(_items, _asOf!);
+  }
+
+  /// Shows "read" at once and keeps it in the saved copy. If the server cannot be reached the mark is
+  /// queued and sent on the next successful load.
   Future<void> _markAllRead() async {
     if (_markingAll || !_hasUnread) return;
     setState(() => _markingAll = true);
+    final api = context.read<FinanceApi>();
+    final now = DateTime.now().toIso8601String();
+    setState(() {
+      for (final n in _items) {
+        n['readAt'] ??= now;
+      }
+    });
+    await _persist();
     try {
-      await context.read<FinanceApi>().markAllNotificationsRead();
-      if (!mounted) return;
-      final now = DateTime.now().toIso8601String();
-      setState(() {
-        for (final n in _items) {
-          n['readAt'] ??= now;
-        }
-      });
-    } on ApiException catch (e) {
-      if (mounted) _toast(e.message);
+      await api.markAllNotificationsRead();
     } catch (_) {
-      if (mounted) _toast('Could not mark all as read. Check your connection and try again.');
+      await NotificationCache.queueRead(['*']);
+      if (mounted) _toast('Marked as read on this phone. It will be sent when you are back online.');
     } finally {
       if (mounted) setState(() => _markingAll = false);
     }
   }
 
-  /// Optimistic: shows read at once, rolls back if the server refuses.
   Future<void> _markRead(Json n) async {
     if (n['readAt'] != null) return;
     final id = '${n['id']}';
+    final api = context.read<FinanceApi>();
     setState(() => n['readAt'] = DateTime.now().toIso8601String());
+    await _persist();
     try {
-      await context.read<FinanceApi>().markNotificationRead(id);
+      await api.markNotificationRead(id);
     } catch (_) {
-      if (!mounted) return;
-      setState(() => n['readAt'] = null);
-      _toast('Could not mark it as read. Check your connection and try again.');
+      await NotificationCache.queueRead([id]);
     }
   }
 
@@ -252,7 +302,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_loading && _items.isEmpty) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null && _items.isEmpty) {
-      body = _info(Icons.cloud_off, _error!, null, retry: true);
+      body = _info(Icons.cloud_off, 'Notifications need a connection', _error!, retry: true);
     } else if (shown.isEmpty) {
       body = _info(Icons.notifications_none, 'You are all caught up', 'Budget alerts and summaries will show up here.');
     } else {
@@ -263,6 +313,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          if (_offline && _asOf != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('Offline · saved copy as of ${prefs.formatDate(_asOf!)} ${TimeOfDay.fromDateTime(_asOf!).format(context)}',
+                  key: const ValueKey('as-of'), style: Theme.of(context).textTheme.bodySmall),
+            ),
           if (today.isNotEmpty) ...[_caption('Today'), for (final n in today) _tile(n, prefs)],
           if (earlier.isNotEmpty) ...[_caption('Earlier'), for (final n in earlier) _tile(n, prefs)],
         ],

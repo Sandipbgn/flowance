@@ -2,9 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/json_safe.dart' show Json;
+import '../../core/repositories/catalog_repository.dart';
 import '../../core/repositories/expense_repository.dart';
-import '../../core/services/api_client.dart';
-import '../../core/services/finance_api.dart';
+import '../../core/repositories/income_repository.dart';
+import '../../widgets/reload_on_sync.dart';
 import '../../widgets/ui.dart';
 
 enum CatalogKind { expense, income, method }
@@ -28,11 +30,19 @@ class ManageCatalogScreen extends StatefulWidget {
   State<ManageCatalogScreen> createState() => _ManageCatalogScreenState();
 }
 
-class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
+/// System defaults ship in the app (the add-transaction screen offers the same short lists).
+const _builtIn = {
+  CatalogKind.expense: ['food', 'transportation', 'utilities', 'entertainment', 'healthcare', 'personal', 'other'],
+  CatalogKind.income: ['salary', 'freelance', 'business', 'gift', 'interest', 'other'],
+  CatalogKind.method: ['cash', 'card', 'bank transfer', 'mobile wallet'],
+};
+
+class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOnSync {
   final _search = TextEditingController();
   final Map<CatalogKind, List<Json>> _items = {for (final k in CatalogKind.values) k: []};
   Map<String, int> _catUse = {}; // expense category -> count (local expenses)
   Map<String, int> _methodUse = {};
+  Map<String, int> _incomeUse = {};
   CatalogKind _kind = CatalogKind.expense;
   bool _loading = true;
   bool _loaded = false;
@@ -51,43 +61,56 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  Future<void> reloadFromSync() => _load(quiet: true);
+
+  /// Reads the local database only; works with no connection.
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      final api = context.read<FinanceApi>();
-      final repo = context.read<ExpenseRepository>();
-      final r = await Future.wait([api.categories(type: 'expense'), api.categories(type: 'income'), api.paymentMethods()]);
-      final cats = <String, int>{}, methods = <String, int>{};
+      final cats = context.read<CategoryRepository>(), pays = context.read<PaymentMethodRepository>();
+      final expenses = context.read<ExpenseRepository>(), incomes = context.read<IncomeRepository>();
+      Json item(String id, String name, bool mine) => {'id': id, 'name': name, 'userId': mine ? 'me' : null};
+      List<Json> merged(CatalogKind k, Iterable<String> mine) {
+        final own = mine.map(normalizeName).toSet();
+        return [
+          for (final n in _builtIn[k]!) if (!own.contains(n)) item('builtin:$n', n, false),
+        ];
+      }
+
+      final exp = await cats.getCategories(type: 'expense'), inc = await cats.getCategories(type: 'income');
+      final methods = await pays.getPaymentMethods();
+      final catUse = <String, int>{}, methodUse = <String, int>{}, incUse = <String, int>{};
       try {
-        for (final e in await repo.getExpenses()) {
-          cats.update(normalizeName(e.categoryKey), (v) => v + 1, ifAbsent: () => 1);
+        for (final e in await expenses.getExpenses()) {
+          catUse.update(normalizeName(e.categoryKey), (v) => v + 1, ifAbsent: () => 1);
           final m = e.paymentMethod;
-          if (m != null && m.isNotEmpty) methods.update(normalizeName(m), (v) => v + 1, ifAbsent: () => 1);
+          if (m != null && m.isNotEmpty) methodUse.update(normalizeName(m), (v) => v + 1, ifAbsent: () => 1);
+        }
+        for (final i in await incomes.getIncomes()) {
+          incUse.update(normalizeName(i.category), (v) => v + 1, ifAbsent: () => 1);
         }
       } catch (_) {/* counts are a nicety */}
       if (!mounted) return;
       setState(() {
-        _items[CatalogKind.expense] = r[0];
-        _items[CatalogKind.income] = r[1];
-        _items[CatalogKind.method] = r[2];
-        _catUse = cats;
-        _methodUse = methods;
+        _items[CatalogKind.expense] = [...merged(CatalogKind.expense, exp.map((c) => c.name)), for (final c in exp) item(c.id, c.name, true)];
+        _items[CatalogKind.income] = [...merged(CatalogKind.income, inc.map((c) => c.name)), for (final c in inc) item(c.id, c.name, true)];
+        _items[CatalogKind.method] = [...merged(CatalogKind.method, methods.map((m) => m.name)), for (final m in methods) item(m.id, m.name, true)];
+        _catUse = catUse;
+        _methodUse = methodUse;
+        _incomeUse = incUse;
         _loading = false;
         _loaded = true;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not load your categories. Check your connection and retry.';
+        _error = 'Could not read your categories from this phone. Try again.';
         _loading = false;
       });
     }
@@ -104,26 +127,25 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
     return switch (_kind) {
       CatalogKind.expense => _catUse[n] ?? 0,
       CatalogKind.method => _methodUse[n] ?? 0,
-      CatalogKind.income => null, // income lives on the server only
+      CatalogKind.income => _incomeUse[n] ?? 0,
     };
   }
 
+  /// Saved on the phone at once; if the server later refuses it (e.g. the name exists on another device)
+  /// it shows up under Settings → Sync → Needs attention.
   Future<bool> _create(String name) async {
-    final api = context.read<FinanceApi>();
     try {
       if (_kind == CatalogKind.method) {
-        await api.createPaymentMethod(name);
+        await context.read<PaymentMethodRepository>().createPaymentMethod(name);
       } else {
-        await api.createCategory(name, _kind.name);
+        await context.read<CategoryRepository>().createCategory(name, _kind.name);
       }
       if (!mounted) return true;
       _toast('Added "${capitalize(name)}"');
-      await _load();
+      await _load(quiet: true);
       return true;
-    } on ApiException catch (e) {
-      if (mounted) _toast(e.message);
     } catch (_) {
-      if (mounted) _toast('Could not add the $_noun. Check your connection and try again.');
+      if (mounted) _toast('Could not add the $_noun. Try again.');
     }
     return false;
   }
@@ -138,7 +160,8 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
     );
   }
 
-  /// Confirm first; the row only disappears after the server accepts the delete.
+  /// Confirm first. The delete is applied on the phone at once and sent when online; if the server refuses it
+  /// (e.g. still in use on another device) it appears under Needs attention.
   Future<bool> _confirmDelete(Json item) async {
     final id = '${item['id']}';
     if (_deleting.contains(id)) return false;
@@ -167,16 +190,15 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
     if (ok != true || !mounted) return false;
     setState(() => _deleting.add(id));
     try {
-      final api = context.read<FinanceApi>();
-      _kind == CatalogKind.method ? await api.deletePaymentMethod(id) : await api.deleteCategory(id);
+      _kind == CatalogKind.method
+          ? await context.read<PaymentMethodRepository>().deletePaymentMethod(id)
+          : await context.read<CategoryRepository>().deleteCategory(id);
       if (!mounted) return true;
       setState(() => _items[_kind]!.removeWhere((e) => '${e['id']}' == id));
       _toast('Deleted "$name"');
       return true;
-    } on ApiException catch (e) {
-      if (mounted) _toast(e.message);
     } catch (_) {
-      if (mounted) _toast('Could not delete it. Check your connection and try again.');
+      if (mounted) _toast('Could not delete it. Try again.');
     } finally {
       if (mounted) setState(() => _deleting.remove(id));
     }
@@ -265,7 +287,7 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> {
     if (_loading && !_loaded) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null && !_loaded) {
-      body = _message(Icons.cloud_off_outlined, _error!, null, action: 'Retry', onAction: _load);
+      body = _message(Icons.error_outline, _error!, null, action: 'Retry', onAction: _load);
     } else {
       final all = _items[_kind] ?? [];
       final list = _visible;

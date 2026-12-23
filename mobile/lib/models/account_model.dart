@@ -39,6 +39,15 @@ class Transfer {
         date: DateTime.tryParse('${j['date']}') ?? DateTime.now(),
         note: '${j['note'] ?? ''}',
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fromAccountId': fromAccountId,
+        'toAccountId': toAccountId,
+        'amount': amount,
+        'date': date.toIso8601String().split('T').first,
+        'note': note,
+      };
 }
 
 // ---- pure logic (unit tested) ----

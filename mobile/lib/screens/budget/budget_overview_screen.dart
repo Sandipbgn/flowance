@@ -9,6 +9,7 @@ import '../../core/repositories/expense_repository.dart';
 import '../../models/budget_model.dart';
 import '../../models/expense_model.dart';
 import '../../widgets/budget_widgets.dart';
+import '../../widgets/reload_on_sync.dart';
 import '../../widgets/ui.dart';
 
 class BudgetOverviewScreen extends StatefulWidget {
@@ -18,7 +19,10 @@ class BudgetOverviewScreen extends StatefulWidget {
   State<BudgetOverviewScreen> createState() => _BudgetOverviewScreenState();
 }
 
-class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> {
+class _BudgetOverviewScreenState extends State<BudgetOverviewScreen> with ReloadOnSync {
+  @override
+  Future<void> reloadFromSync() => _load();
+
   bool _loading = true;
   String? _error;
   List<Budget> _budgets = [];

@@ -1,58 +1,48 @@
 import 'package:uuid/uuid.dart';
-import 'package:sqflite/sqflite.dart';
 import '../local/db_provider.dart';
 import '../repositories/expense_repository.dart';
 import '../../models/expense_model.dart';
+import 'entity_specs.dart';
+import 'local_store.dart';
 
 class LocalExpenseRepository implements ExpenseRepository {
   final DBProvider dbProvider;
+  final LocalStore _store;
   final Uuid uuid = const Uuid();
 
-  LocalExpenseRepository({DBProvider? provider}) : dbProvider = provider ?? DBProvider();
+  LocalExpenseRepository({DBProvider? provider})
+      : dbProvider = provider ?? DBProvider(),
+        _store = LocalStore(provider);
+
+  static String _day(DateTime d) => d.toIso8601String().split('T').first;
 
   @override
   Future<Expense?> createExpense(Expense expense) async {
-    final db = await dbProvider.database;
     final String id = expense.id.isNotEmpty ? expense.id : uuid.v4();
     final now = DateTime.now();
-    final record = {
+    await _store.create(specExpense, {
       'id': id,
       'amount': expense.amount,
       'description': expense.description,
       'category': expense.categoryKey,
-      'date': expense.date.toIso8601String().split('T').first,
+      'date': _day(expense.date),
       'tags': expense.tags,
       'paymentMethod': expense.paymentMethod,
       'note': expense.note,
       'accountId': expense.accountId,
       'createdAt': expense.createdAt.toIso8601String(),
       'updatedAt': expense.updatedAt.toIso8601String(),
-      'synced': 0,
-      'deleted': 0,
-    };
-
-    await db.insert('expenses', record, conflictAlgorithm: ConflictAlgorithm.replace);
-
+    });
     return expense.copyWith(id: id, createdAt: expense.createdAt, updatedAt: now);
   }
 
   @override
-  Future<bool> deleteExpense(String id) async {
-    final db = await dbProvider.database;
-    // Soft delete to maintain sync history
-    final count = await db.update(
-      'expenses',
-      {'deleted': 1, 'synced': 0, 'updatedAt': DateTime.now().toIso8601String()},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return count > 0;
-  }
+  Future<bool> deleteExpense(String id) => _store.remove(specExpense, id);
 
   @override
   Future<Expense?> getExpenseById(String id) async {
     final db = await dbProvider.database;
-    final results = await db.query('expenses', where: 'id = ? AND deleted = 0', whereArgs: [id]);
+    final results = await db.query('expenses', where: 'id = ?', whereArgs: [id]);
     if (results.isEmpty) return null;
     return _fromMap(results.first);
   }
@@ -67,7 +57,7 @@ class LocalExpenseRepository implements ExpenseRepository {
     String? searchTerm,
   }) async {
     final db = await dbProvider.database;
-    final whereClauses = <String>['deleted = 0'];
+    final whereClauses = <String>[];
     final whereArgs = <dynamic>[];
 
     if (category != null) {
@@ -76,11 +66,11 @@ class LocalExpenseRepository implements ExpenseRepository {
     }
     if (startDate != null) {
       whereClauses.add('date >= ?');
-      whereArgs.add(startDate.toIso8601String().split('T').first);
+      whereArgs.add(_day(startDate));
     }
     if (endDate != null) {
       whereClauses.add('date <= ?');
-      whereArgs.add(endDate.toIso8601String().split('T').first);
+      whereArgs.add(_day(endDate));
     }
     if (minAmount != null) {
       whereClauses.add('amount >= ?');
@@ -96,30 +86,26 @@ class LocalExpenseRepository implements ExpenseRepository {
       whereArgs.addAll([q, q]);
     }
 
-    final whereString = whereClauses.join(' AND ');
-    final results = await db.query('expenses', where: whereString, whereArgs: whereArgs, orderBy: 'date DESC');
+    final results = await db.query('expenses',
+        where: whereClauses.isEmpty ? null : whereClauses.join(' AND '), whereArgs: whereArgs, orderBy: 'date DESC');
     return results.map((m) => _fromMap(m)).toList();
   }
 
   @override
   Future<Expense?> updateExpense(Expense expense) async {
-    final db = await dbProvider.database;
     final updated = expense.copyWith(updatedAt: DateTime.now());
-    final record = {
+    final ok = await _store.update(specExpense, updated.id, {
       'amount': updated.amount,
       'description': updated.description,
       'category': updated.categoryKey,
-      'date': updated.date.toIso8601String().split('T').first,
+      'date': _day(updated.date),
       'tags': updated.tags,
       'paymentMethod': updated.paymentMethod,
       'note': updated.note,
       'accountId': updated.accountId,
       'updatedAt': updated.updatedAt.toIso8601String(),
-      'synced': 0,
-      'deleted': 0,
-    };
-    final count = await db.update('expenses', record, where: 'id = ?', whereArgs: [updated.id]);
-    return count > 0 ? updated : null;
+    });
+    return ok ? updated : null;
   }
 
   Expense _fromMap(Map<String, Object?> map) {
