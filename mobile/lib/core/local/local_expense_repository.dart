@@ -24,6 +24,7 @@ class LocalExpenseRepository implements ExpenseRepository {
       'tags': expense.tags,
       'paymentMethod': expense.paymentMethod,
       'note': expense.note,
+      'accountId': expense.accountId,
       'createdAt': expense.createdAt.toIso8601String(),
       'updatedAt': expense.updatedAt.toIso8601String(),
       'synced': 0,
@@ -112,6 +113,7 @@ class LocalExpenseRepository implements ExpenseRepository {
       'tags': updated.tags,
       'paymentMethod': updated.paymentMethod,
       'note': updated.note,
+      'accountId': updated.accountId,
       'updatedAt': updated.updatedAt.toIso8601String(),
       'synced': 0,
       'deleted': 0,
@@ -132,6 +134,7 @@ class LocalExpenseRepository implements ExpenseRepository {
       tags: map['tags'] as String?,
       paymentMethod: map['paymentMethod'] as String?,
       note: map['note'] as String?,
+      accountId: map['accountId'] as String?,
       createdAt: DateTime.parse(map['createdAt'] as String),
       updatedAt: DateTime.parse(map['updatedAt'] as String),
     );

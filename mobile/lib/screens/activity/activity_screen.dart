@@ -7,7 +7,9 @@ import '../../core/routes/app_router.dart';
 import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/services/sync_service.dart';
+import '../../models/account_model.dart';
 import '../../models/expense_model.dart';
+import '../../core/services/account_cache.dart';
 import '../../widgets/activity_widgets.dart';
 import '../../widgets/ui.dart';
 
@@ -25,7 +27,8 @@ class ActivityScreen extends StatefulWidget {
     return ActivityScreen(
       initial: ActivityFilter(
         categories: cat is String && cat.isNotEmpty ? {cat.toLowerCase()} : const {},
-        type: type == 'income' || type == 'expense' ? type as String : 'all',
+        type: type == 'income' || type == 'expense' || type == 'transfer' ? type as String : 'all',
+        accounts: args['accountId'] is String ? {args['accountId'] as String} : const {},
         from: d(args['from']),
         to: d(args['to']),
       ),
@@ -41,6 +44,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
   bool _loading = true;
   String? _error; // blocking: nothing could be loaded
   bool _incomeOffline = false;
+  List<Account> _accounts = [];
   late ActivityFilter _filter = widget.initial;
   final _searchCtl = TextEditingController();
   Timer? _debounce;
@@ -101,16 +105,33 @@ class _ActivityScreenState extends State<ActivityScreen> {
       } catch (_) {
         offline = true;
       }
+      var transfers = <Map<String, dynamic>>[];
+      var transfersFailed = false;
+      try {
+        transfers = await _api.transfers();
+      } catch (_) {
+        transfersFailed = true; // also what happens before the server has accounts: just no transfer rows
+      }
+      final accounts = (await loadAccounts(_api)).accounts;
       final list = <Tx>[
         for (final e in expenses) Tx(e.id, false, e.amount, e.description, e.categoryKey, e.paymentMethod, e.date, null),
         for (final i in incomes)
           Tx('${i['id']}', true, _num(i['amount']), '${i['description'] ?? ''}', '${i['category'] ?? 'other'}', i['receivingMethod'] as String?,
-              DateTime.tryParse('${i['date']}') ?? DateTime.now(), i),
+              DateTime.tryParse('${i['date']}') ?? DateTime.now(), i,
+              accountId: i['accountId'] as String?),
+        for (final t in transfers)
+          Tx('${t['id']}', false, _num(t['amount']), '${t['note'] ?? ''}', 'transfer', null, DateTime.tryParse('${t['date']}') ?? DateTime.now(), t,
+              transfer: true, accountId: '${t['fromAccountId']}', toAccountId: '${t['toAccountId']}'),
       ];
       if (!mounted) return;
       setState(() {
         // Offline: keep income rows we already had instead of dropping them.
-        _all = offline ? [...list, ..._all.where((t) => t.income)] : list;
+        final keep = [
+          if (offline) ..._all.where((t) => t.income),
+          if (transfersFailed) ..._all.where((t) => t.transfer), // keep the rows we already had
+        ];
+        _all = [...list, ...keep];
+        _accounts = accounts;
         _incomeOffline = offline;
         _selected.removeWhere((k) => !_all.any((t) => t.key == k));
         _loading = false;
@@ -127,7 +148,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
   List<Tx> _pendingTx() => _all.where((t) => _pending.contains(t.key)).toList();
 
   Future<void> _open(Tx t) async {
-    await Navigator.of(context).pushNamed(t.income ? AppRoutes.addIncome : AppRoutes.editExpense, arguments: t.income ? t.raw : t.id);
+    await Navigator.of(context).pushNamed(
+        t.transfer ? AppRoutes.editTransfer : (t.income ? AppRoutes.addIncome : AppRoutes.editExpense),
+        arguments: t.transfer || t.income ? t.raw : t.id);
     if (mounted) _load();
   }
 
@@ -163,7 +186,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
     final todo = items.where((t) => _pending.contains(t.key) && _committing.add(t.key)).toList();
     for (final t in todo) {
       try {
-        if (t.income) {
+        if (t.transfer) {
+          await _api.deleteTransfer(t.id);
+        } else if (t.income) {
           await _api.deleteIncome(t.id);
         } else {
           final ok = await _repo.deleteExpense(t.id);
@@ -177,8 +202,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
     _committing.removeAll(todo.map((t) => t.key));
     if (failed.isNotEmpty) {
       _messenger.showSnackBar(SnackBar(
-          content: Text(failed.any((t) => t.income)
-              ? 'Could not delete income while offline. It is back in your list.'
+          content: Text(failed.any((t) => t.income || t.transfer)
+              ? 'Could not delete ${failed.any((t) => t.transfer) ? 'the transfer' : 'income'} while offline. It is back in your list.'
               : 'Could not delete ${failed.length == 1 ? 'it' : 'some items'}. It is back in your list.')));
     }
     if (mounted && !_disposed) {
@@ -211,7 +236,15 @@ class _ActivityScreenState extends State<ActivityScreen> {
   Future<void> _duplicate(Tx t) async {
     final today = dayOf(DateTime.now());
     try {
-      if (t.income) {
+      if (t.transfer) {
+        await _api.createTransfer(
+          fromAccountId: t.accountId!,
+          toAccountId: t.toAccountId!,
+          amount: t.amount,
+          date: today,
+          note: t.title,
+        );
+      } else if (t.income) {
         await _api.createIncome(
           amount: t.amount,
           description: t.title,
@@ -219,6 +252,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
           date: today,
           receivingMethod: t.method,
           note: (t.raw?['note'] as String?),
+          accountId: t.accountId,
         );
       } else {
         final (cat, custom) = Expense.parseCategory(t.category);
@@ -258,7 +292,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
   Future<void> _openFilters() async {
     final cats = {for (final t in _all) t.category.toLowerCase(), ..._filter.categories}.toList()..sort();
     final methods = {for (final t in _all) if ((t.method ?? '').isNotEmpty) t.method!.toLowerCase(), ..._filter.methods}.toList()..sort();
-    final r = await showActivityFilterSheet(context, initial: _filter, categories: cats, methods: methods);
+    final r = await showActivityFilterSheet(context,
+        initial: _filter,
+        categories: cats,
+        methods: methods,
+        accounts: [for (final a in _accounts) (a.id, a.archived ? '${a.name} (archived)' : a.name)]);
     if (r != null && mounted) setState(() => _filter = r);
   }
 
@@ -274,10 +312,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
     return prefs.formatDate(d);
   }
 
+  String _accName(String? id) => accountById(_accounts, id)?.name ?? 'Deleted account';
+
   List<(String, VoidCallback)> _chips(PreferencesService prefs) {
     final f = _filter;
     return [
       if (f.type != 'all') (capitalize(f.type), () => setState(() => _filter = f.copyWith(type: 'all'))),
+      for (final id in f.accounts) (_accName(id), () => setState(() => _filter = f.copyWith(accounts: {...f.accounts}..remove(id)))),
       for (final c in f.categories) (capitalize(c), () => setState(() => _filter = f.copyWith(categories: {...f.categories}..remove(c)))),
       for (final m in f.methods) (capitalize(m), () => setState(() => _filter = f.copyWith(methods: {...f.methods}..remove(m)))),
       if (f.hasDate) ('${f.from == null ? '…' : prefs.formatDate(f.from!)} – ${f.to == null ? '…' : prefs.formatDate(f.to!)}', () => setState(() => _filter = f.copyWith(from: null, to: null))),
@@ -479,7 +520,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
       );
 
   Widget _header(DateTime d, List<Tx> shown, PreferencesService prefs) {
-    final net = shown.where((t) => dayOf(t.date) == d).fold<double>(0, (s, t) => s + (t.income ? t.amount : -t.amount));
+    final net = shown.where((t) => dayOf(t.date) == d).fold<double>(0, (s, t) => s + (t.transfer ? 0 : (t.income ? t.amount : -t.amount)));
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 14, 2, 8),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -490,7 +531,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
   }
 
   Widget _row(Tx t, PreferencesService prefs, {required bool first, required bool last}) {
-    final v = catVisual(t.category);
+    final v = t.transfer ? const CatVisual(Icons.swap_horiz, AppTheme.otherColor) : catVisual(t.category);
     final sel = _selected.contains(t.key);
     const r = Radius.circular(20);
     final radius = BorderRadius.vertical(top: first ? r : Radius.zero, bottom: last ? r : Radius.zero);
@@ -510,12 +551,16 @@ class _ActivityScreenState extends State<ActivityScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t.title.isEmpty ? capitalize(t.category) : t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-                Text('${capitalize(t.category)}${t.method == null || t.method!.isEmpty ? '' : ' • ${capitalize(t.method!)}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                Text(t.title.isEmpty ? (t.transfer ? 'Transfer' : capitalize(t.category)) : t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                Text(
+                    t.transfer
+                        ? '${_accName(t.accountId)} → ${_accName(t.toAccountId)}'
+                        : '${capitalize(t.category)}${t.method == null || t.method!.isEmpty ? '' : ' • ${capitalize(t.method!)}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
               ]),
             ),
             const SizedBox(width: 8),
-            Text('${t.income ? '+' : '−'}${prefs.formatMoney(t.amount)}', style: AppTheme.amount(context, size: 14.5, color: t.income ? AppTheme.money(context, income: true) : null)),
+            Text('${t.transfer ? '' : (t.income ? '+' : '−')}${prefs.formatMoney(t.amount)}',
+                style: AppTheme.amount(context, size: 14.5, color: t.transfer ? AppTheme.sub(context) : (t.income ? AppTheme.money(context, income: true) : null))),
           ]),
         ),
       ),

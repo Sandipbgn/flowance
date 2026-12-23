@@ -23,7 +23,7 @@ class DBProvider {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -40,6 +40,7 @@ class DBProvider {
         tags TEXT,
         paymentMethod TEXT,
         note TEXT,
+        accountId TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL,
         synced INTEGER NOT NULL DEFAULT 0,
@@ -116,6 +117,9 @@ class DBProvider {
     if (oldVersion < 3) {
       await db.execute('ALTER TABLE expenses ADD COLUMN paymentMethod TEXT');
       await db.execute('ALTER TABLE expenses ADD COLUMN note TEXT');
+    }
+    if (oldVersion < 4) {
+      await db.execute('ALTER TABLE expenses ADD COLUMN accountId TEXT');
     }
   }
 

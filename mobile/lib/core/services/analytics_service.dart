@@ -35,6 +35,46 @@ class AnalyticsService {
     return [for (var i = 0; i < days; i++) byKey[_iso(DateTime(start.year, start.month, start.day + i))] ?? 0];
   }
 
+  /// Percent change from [prev] to [cur]; null when there is nothing to compare with.
+  static double? deltaPercent(double cur, double prev) => prev > 0 ? (cur - prev) / prev * 100 : null;
+
+  /// Share of income kept, in percent (negative = overspent); null without income.
+  static double? savingsRate(double income, double spent) => income > 0 ? (income - spent) / income * 100 : null;
+
+  static String savingsHint(double? rate) {
+    if (rate == null) return 'No income recorded for this period.';
+    final r = rate.round();
+    if (rate < 0) return 'You spent more than you earned. Look at the biggest categories below.';
+    if (rate < 20) return 'You kept $r% of your income. Many people aim to keep about 20%.';
+    return 'You kept $r% of your income. That is a healthy cushion.';
+  }
+
+  /// Categories whose spending is more than [ratio] times their previous-period amount.
+  /// Needs a previous amount: a brand new category is not "unusual", just new. Biggest rise first.
+  static List<String> unusualCategories(Map<String, double> cur, Map<String, double> prev, {double ratio = 1.5}) {
+    final out = [for (final e in cur.entries) if ((prev[e.key] ?? 0) > 0 && e.value > prev[e.key]! * ratio) e.key];
+    out.sort((a, b) => (cur[b]! - prev[b]!).compareTo(cur[a]! - prev[a]!));
+    return out;
+  }
+
+  /// Income and expenses per sub-period: weekly = 7 days, monthly = weeks (7-day blocks), yearly = 12 months.
+  /// [income]/[expenses] use the same keys as [denseSeries].
+  static List<({String label, double income, double expenses})> barBuckets(
+      String period, DateTime start, DateTime end, Map<String, double> income, Map<String, double> expenses) {
+    final inc = denseSeries(period, start, end, income), exp = denseSeries(period, start, end, expenses);
+    const days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'], months = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+    double sum(List<double> l, int a, int b) => l.sublist(a, b).fold(0.0, (t, v) => t + v);
+    switch (period) {
+      case 'weekly':
+        return [for (var i = 0; i < inc.length; i++) (label: days[DateTime(start.year, start.month, start.day + i).weekday - 1], income: inc[i], expenses: exp[i])];
+      case 'yearly':
+        return [for (var i = 0; i < 12; i++) (label: months[i], income: inc[i], expenses: exp[i])];
+      default:
+        final n = (inc.length / 7).ceil();
+        return [for (var w = 0; w < n; w++) (label: 'W${w + 1}', income: sum(inc, w * 7, (w * 7 + 7).clamp(0, inc.length)), expenses: sum(exp, w * 7, (w * 7 + 7).clamp(0, exp.length)))];
+    }
+  }
+
   /// A report in the same shape as the server's /analytics/reports, built from local expenses
   /// (no income: it is not stored on the phone). [expenses] should cover the previous period too.
   static Map<String, dynamic> localReport(List<Expense> expenses, String period, DateTime ref) {

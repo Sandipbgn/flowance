@@ -11,10 +11,14 @@ class Tx {
   final String category;
   final String? method;
   final DateTime date;
-  final Map<String, dynamic>? raw; // income JSON, used to edit/duplicate
-  const Tx(this.id, this.income, this.amount, this.title, this.category, this.method, this.date, this.raw);
+  final Map<String, dynamic>? raw; // income / transfer JSON, used to edit/duplicate
+  final bool transfer; // moves money between accounts: never income or expense
+  final String? accountId; // income account, or the transfer's source
+  final String? toAccountId; // transfers only
+  const Tx(this.id, this.income, this.amount, this.title, this.category, this.method, this.date, this.raw,
+      {this.transfer = false, this.accountId, this.toAccountId});
 
-  String get key => '${income ? 'i' : 'e'}-$id';
+  String get key => '${transfer ? 't' : (income ? 'i' : 'e')}-$id';
 }
 
 enum ActivitySort { newest, oldest, largest }
@@ -24,9 +28,10 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 /// Everything the Activity screen can filter and sort by. Pure data: see [applyFilter].
 class ActivityFilter {
   final String query;
-  final String type; // all | expense | income
+  final String type; // all | expense | income | transfer
   final Set<String> categories; // lower-case
   final Set<String> methods; // lower-case
+  final Set<String> accounts; // account ids
   final DateTime? from, to; // inclusive, day precision
   final double? minAmount, maxAmount;
   final ActivitySort sort;
@@ -36,6 +41,7 @@ class ActivityFilter {
     this.type = 'all',
     this.categories = const {},
     this.methods = const {},
+    this.accounts = const {},
     this.from,
     this.to,
     this.minAmount,
@@ -48,6 +54,7 @@ class ActivityFilter {
     String? type,
     Set<String>? categories,
     Set<String>? methods,
+    Set<String>? accounts,
     Object? from = _keep,
     Object? to = _keep,
     Object? minAmount = _keep,
@@ -59,6 +66,7 @@ class ActivityFilter {
         type: type ?? this.type,
         categories: categories ?? this.categories,
         methods: methods ?? this.methods,
+        accounts: accounts ?? this.accounts,
         from: identical(from, _keep) ? this.from : from as DateTime?,
         to: identical(to, _keep) ? this.to : to as DateTime?,
         minAmount: identical(minAmount, _keep) ? this.minAmount : minAmount as double?,
@@ -73,7 +81,7 @@ class ActivityFilter {
 
   /// Filters that narrow the result (the search text and sort are not counted).
   int get activeCount =>
-      (type != 'all' ? 1 : 0) + (categories.isNotEmpty ? 1 : 0) + (methods.isNotEmpty ? 1 : 0) + (hasDate ? 1 : 0) + (hasAmount ? 1 : 0);
+      (type != 'all' ? 1 : 0) + (categories.isNotEmpty ? 1 : 0) + (methods.isNotEmpty ? 1 : 0) + (accounts.isNotEmpty ? 1 : 0) + (hasDate ? 1 : 0) + (hasAmount ? 1 : 0);
 
   bool get isActive => activeCount > 0 || query.trim().isNotEmpty;
 
@@ -87,7 +95,8 @@ List<Tx> applyFilter(List<Tx> all, ActivityFilter f) {
   final from = f.from == null ? null : dayOf(f.from!);
   final to = f.to == null ? null : dayOf(f.to!);
   final out = all.where((t) {
-    if (f.type != 'all' && (f.type == 'income') != t.income) return false;
+    if (f.type == 'transfer' ? !t.transfer : (f.type != 'all' && (t.transfer || (f.type == 'income') != t.income))) return false;
+    if (f.accounts.isNotEmpty && !f.accounts.contains(t.accountId) && !f.accounts.contains(t.toAccountId)) return false;
     if (f.categories.isNotEmpty && !f.categories.contains(t.category.toLowerCase())) return false;
     if (f.methods.isNotEmpty && !f.methods.contains((t.method ?? '').toLowerCase())) return false;
     final d = dayOf(t.date);
@@ -121,6 +130,7 @@ ActivitySummary summarize(Iterable<Tx> txs) {
   var inc = 0.0, exp = 0.0;
   for (final t in txs) {
     n++;
+    if (t.transfer) continue; // transfers are never income or expense
     if (t.income) {
       inc += t.amount;
     } else {
@@ -213,19 +223,21 @@ Future<ActivityFilter?> showActivityFilterSheet(
   required ActivityFilter initial,
   required List<String> categories,
   required List<String> methods,
+  List<(String, String)> accounts = const [], // (id, name)
 }) =>
     showModalBottomSheet<ActivityFilter>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _FilterSheet(initial: initial, categories: categories, methods: methods),
+      builder: (_) => _FilterSheet(initial: initial, categories: categories, methods: methods, accounts: accounts),
     );
 
 class _FilterSheet extends StatefulWidget {
   final ActivityFilter initial;
   final List<String> categories, methods;
-  const _FilterSheet({required this.initial, required this.categories, required this.methods});
+  final List<(String, String)> accounts;
+  const _FilterSheet({required this.initial, required this.categories, required this.methods, required this.accounts});
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -303,6 +315,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                     ButtonSegment(value: 'all', label: Text('All')),
                     ButtonSegment(value: 'expense', label: Text('Expense')),
                     ButtonSegment(value: 'income', label: Text('Income')),
+                    ButtonSegment(value: 'transfer', label: Text('Transfer')),
                   ],
                   selected: {f.type},
                   onSelectionChanged: (s) => setState(() => f = f.copyWith(type: s.first)),
@@ -343,6 +356,21 @@ class _FilterSheetState extends State<_FilterSheet> {
               ]),
               if (_rangeBad)
                 const Padding(padding: EdgeInsets.only(top: 6), child: Text('Min is higher than max. Swap them to continue.', style: TextStyle(color: AppTheme.errorColor, fontSize: 12.5))),
+              if (widget.accounts.isNotEmpty) ...[
+                label('Account'),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final a in widget.accounts)
+                    FilterChip(
+                      label: Text(a.$2, overflow: TextOverflow.ellipsis),
+                      selected: f.accounts.contains(a.$1),
+                      onSelected: (_) {
+                        final next = {...f.accounts};
+                        next.contains(a.$1) ? next.remove(a.$1) : next.add(a.$1);
+                        setState(() => f = f.copyWith(accounts: next));
+                      },
+                    ),
+                ]),
+              ],
               if (widget.methods.isNotEmpty) ...[
                 label('Payment method'),
                 Wrap(spacing: 8, runSpacing: 8, children: [

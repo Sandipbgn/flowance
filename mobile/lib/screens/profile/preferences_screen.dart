@@ -31,10 +31,6 @@ class PreferencesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesService>();
 
-    final currentCurrency =
-        PreferencesService.currencies.contains(prefs.currency)
-            ? prefs.currency
-            : PreferencesService.currencies.first;
     final currentDateFormat =
         PreferencesService.dateFormats.contains(prefs.dateFormat)
             ? prefs.dateFormat
@@ -59,29 +55,22 @@ class PreferencesScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: currentCurrency,
-                    decoration: const InputDecoration(
-                      labelText: 'Currency',
-                      prefixIcon: Icon(Icons.payments_outlined),
-                    ),
-                    items: PreferencesService.currencies
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c,
-                            child: Text(c),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null && value != prefs.currency) {
-                        _updatePreference(context, {'currency': value});
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () async {
+                      final code = await showCurrencySheet(context, prefs.currency);
+                      if (code != null && code != prefs.currency && context.mounted) {
+                        _updatePreference(context, {'currency': code});
                       }
                     },
+                    child: InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Currency', prefixIcon: Icon(Icons.payments_outlined), suffixIcon: Icon(Icons.arrow_drop_down)),
+                      child: Text('${prefs.currencyInfo.code} · ${prefs.currencyInfo.symbol} · ${prefs.currencyInfo.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Preview: ${prefs.formatMoney(1234.50)}',
+                    'Preview: ${prefs.formatMoney(1234.50)}. Changing currency relabels your amounts, it does not convert them.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 16),

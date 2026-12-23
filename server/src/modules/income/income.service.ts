@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Income } from './entities/income.entity';
 import { CreateIncomeDto, IncomeFilterDto, UpdateIncomeDto } from './dto/income.dto';
+import { AccountsService } from '../accounts/accounts.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { transactionWhere } from '../../common/transaction-filter';
 
@@ -11,11 +12,13 @@ export class IncomeService {
   constructor(
     @InjectRepository(Income) private readonly repo: Repository<Income>,
     private readonly catalog: CatalogService,
+    private readonly accounts: AccountsService,
   ) {}
 
   private async validate(userId: string, dto: UpdateIncomeDto) {
     if (dto.category) await this.catalog.assertCategory(userId, 'income', dto.category);
     await this.catalog.assertMethod(userId, dto.receivingMethod);
+    await this.accounts.assertOwned(userId, dto.accountId);
   }
 
   async create(userId: string, dto: CreateIncomeDto) {

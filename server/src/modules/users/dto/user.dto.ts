@@ -1,5 +1,7 @@
-import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { Trim } from '../../../common/trim';
+import { CURRENCY_CODES } from '../../meta/currencies';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -22,6 +24,14 @@ export class UpdateUserDto {
   @IsString()
   @MaxLength(2048)
   profilePicture?: string;
+
+  /** E.164-ish (+977 9812345678, (01) 555-1234); empty string clears it. */
+  @Trim()
+  @ValidateIf((o) => o.phone !== undefined && o.phone !== '')
+  @IsString()
+  @MaxLength(20)
+  @Matches(/^\+?[0-9][0-9 ()-]{5,18}[0-9]$/, { message: 'phone must be a valid phone number' })
+  phone?: string;
 }
 
 export class UpdatePasswordDto {
@@ -53,7 +63,9 @@ export class UserProfileDto {
   @IsString()
   @MaxLength(2048)
   profilePicture?: string;
-  
+
+  phone?: string | null;
+
   isEmailVerified: boolean;
   
   financialGoals: any;
@@ -67,7 +79,7 @@ export class NotificationPrefsDto {
 }
 
 export class UpdatePreferencesDto {
-  @IsOptional() @IsString() @Length(3, 3) currency?: string;
+  @IsOptional() @IsString() @IsIn(CURRENCY_CODES) currency?: string;
   @IsOptional() @IsString() dateFormat?: string;
   @IsOptional() @IsIn(['light', 'dark', 'system']) theme?: 'light' | 'dark' | 'system';
   @IsOptional() @ValidateNested() @Type(() => NotificationPrefsDto) notifications?: NotificationPrefsDto;

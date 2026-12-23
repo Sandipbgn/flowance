@@ -13,6 +13,8 @@ export class CreateExpenseDto {
   @IsOptional() @IsString() @MaxLength(50) paymentMethod?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
   @IsOptional() @IsString() @MaxLength(500) tags?: string;
+  /** Optional account this belongs to; must be one of the user's accounts. */
+  @IsOptional() @IsUUID() accountId?: string | null;
 }
 
 export class UpdateExpenseDto extends PartialType(OmitType(CreateExpenseDto, ['id'] as const)) {}

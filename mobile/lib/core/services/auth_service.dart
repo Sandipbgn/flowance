@@ -23,6 +23,18 @@ class AuthService extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _token != null;
 
+  /// Server's message for the last failed profile/password call (null if none or offline).
+  String? lastError;
+
+  String? _message(String body) {
+    try {
+      final m = json.decode(body)['message'];
+      return m is List ? m.join(', ') : '$m';
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Completes once the saved session (if any) has been read. main() waits for it
   /// so the app opens on Home, not on Login, for a signed-in user.
   late final Future<void> ready = _loadUserFromStorage();
@@ -255,10 +267,10 @@ class AuthService extends ChangeNotifier {
   Future<bool> updateProfile({
     String? firstName,
     String? lastName,
-    String? email,
-    String? profilePicture,
+    String? phone,
   }) async {
     if (_token == null) return false;
+    lastError = null;
 
     _isLoading = true;
     notifyListeners();
@@ -273,8 +285,7 @@ class AuthService extends ChangeNotifier {
         body: json.encode({
           if (firstName != null) 'firstName': firstName,
           if (lastName != null) 'lastName': lastName,
-          if (email != null) 'email': email,
-          if (profilePicture != null) 'profilePicture': profilePicture,
+          if (phone != null) 'phone': phone,
         }),
       ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
@@ -284,6 +295,7 @@ class AuthService extends ChangeNotifier {
         await _saveUserToStorage();
         return true;
       } else {
+        lastError = _message(response.body);
         return false;
       }
     } catch (e) {
@@ -300,6 +312,7 @@ class AuthService extends ChangeNotifier {
     required String newPassword,
   }) async {
     if (_token == null) return false;
+    lastError = null;
 
     _isLoading = true;
     notifyListeners();
@@ -317,6 +330,7 @@ class AuthService extends ChangeNotifier {
         }),
       ).timeout(const Duration(seconds: ApiConstants.receiveTimeout));
 
+      if (response.statusCode != 200) lastError = _message(response.body);
       return response.statusCode == 200;
     } catch (e) {
       _logger.severe('Update password error', e);

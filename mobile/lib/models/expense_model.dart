@@ -22,6 +22,7 @@ class Expense {
   final String? tags;
   final String? paymentMethod;
   final String? note;
+  final String? accountId;
 
   /// Name of a user-created (server-side) category. When set, [category] is
   /// [ExpenseCategory.other] and this is what gets synced.
@@ -38,6 +39,7 @@ class Expense {
     this.tags,
     this.paymentMethod,
     this.note,
+    this.accountId,
     this.customCategory,
     required this.createdAt,
     required this.updatedAt,
@@ -67,6 +69,7 @@ class Expense {
       tags: json['tags'],
       paymentMethod: json['paymentMethod'],
       note: json['note'],
+      accountId: json['accountId'],
       createdAt: DateTime.parse(json['createdAt']),
       updatedAt: DateTime.parse(json['updatedAt']),
     );
@@ -83,6 +86,7 @@ class Expense {
       'tags': tags,
       'paymentMethod': paymentMethod,
       'note': note,
+      'accountId': accountId,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
     };
@@ -98,6 +102,8 @@ class Expense {
     String? tags,
     String? paymentMethod,
     String? note,
+    String? accountId,
+    bool clearAccount = false,
     String? customCategory,
     bool clearCustomCategory = false,
     DateTime? createdAt,
@@ -112,6 +118,7 @@ class Expense {
       tags: tags ?? this.tags,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       note: note ?? this.note,
+      accountId: clearAccount ? null : (accountId ?? this.accountId),
       customCategory:
           clearCustomCategory ? null : (customCategory ?? this.customCategory),
       createdAt: createdAt ?? this.createdAt,

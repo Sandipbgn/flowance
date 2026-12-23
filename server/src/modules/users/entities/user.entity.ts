@@ -43,6 +43,9 @@ export class User {
   @Column({ nullable: true })
   profilePicture?: string;
 
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  phone?: string | null;
+
   @Column({ default: true })
   isActive: boolean;
 

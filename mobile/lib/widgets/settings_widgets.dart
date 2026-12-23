@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/constants/app_theme.dart';
+import '../core/constants/currencies.dart';
 import 'ui.dart';
 
 /// Small caption + one FlowCard holding [children] separated by hairlines.
@@ -81,4 +82,63 @@ class SettingsSwitch extends StatelessWidget {
         onTap: onChanged == null ? null : () => onChanged!(!value),
         trailing: Switch(value: value, onChanged: onChanged),
       );
+}
+
+/// Searchable currency list in a bottom sheet. Returns the chosen code, or null if dismissed.
+Future<String?> showCurrencySheet(BuildContext context, String selected) => showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _CurrencySheet(selected),
+    );
+
+class _CurrencySheet extends StatefulWidget {
+  final String selected;
+  const _CurrencySheet(this.selected);
+  @override
+  State<_CurrencySheet> createState() => _CurrencySheetState();
+}
+
+class _CurrencySheetState extends State<_CurrencySheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final list = [
+      for (final c in kCurrencies)
+        if (q.isEmpty || c.code.toLowerCase().contains(q) || c.name.toLowerCase().contains(q) || c.symbol.toLowerCase().contains(q)) c
+    ];
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'Search by code, symbol or name', prefixIcon: Icon(Icons.search)),
+            onChanged: (v) => setState(() => _q = v),
+          ),
+        ),
+        Flexible(
+          child: list.isEmpty
+              ? const Padding(padding: EdgeInsets.all(32), child: Text('No currency matches. Try a different code or name.'))
+              : ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final c = list[i];
+                    return ListTile(
+                      leading: SizedBox(width: 44, child: Text(c.symbol, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                      title: Text('${c.code} · ${c.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: c.code == widget.selected ? const Icon(Icons.check, color: AppTheme.indigo) : null,
+                      onTap: () => Navigator.pop(context, c.code),
+                    );
+                  },
+                ),
+        ),
+      ]),
+    );
+  }
 }

@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
+import { Account } from '../../accounts/entities/account.entity';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('incomes')
@@ -34,6 +35,13 @@ export class Income {
 
   @Column({ nullable: true })
   tags?: string;
+
+  @ManyToOne(() => Account, { nullable: true, onDelete: 'NO ACTION' })
+  @JoinColumn({ name: 'accountId' })
+  account?: Account;
+
+  @Column({ type: 'uuid', nullable: true })
+  accountId?: string | null;
 
   @CreateDateColumn()
   createdAt: Date;

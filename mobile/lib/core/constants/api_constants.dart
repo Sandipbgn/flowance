@@ -33,6 +33,11 @@ class ApiConstants {
   static const String reportSummary = '/reports/summary';
   static const String notifications = '/notifications';
 
+  // Accounts, transfers, currencies
+  static const String accounts = '/accounts';
+  static const String transfers = '/transfers';
+  static const String currencies = '/meta/currencies';
+
   // Budget endpoints
   static const String budgets = '/budgets';
   static const String budgetById = '/budgets/'; // Append budget ID

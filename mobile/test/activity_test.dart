@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
 import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
@@ -32,12 +33,17 @@ class FakeApi extends FinanceApi {
   FakeApi() : super(ApiClient(AuthService()));
   @override
   Future<List<Map<String, dynamic>>> incomes() async => [];
+  @override
+  Future<List<Map<String, dynamic>>> transfers({DateTime? from, DateTime? to, String? accountId}) async => [];
+  @override
+  Future<List<Map<String, dynamic>>> accounts() async => [];
 }
 
 Expense exp(String id, double a, String desc, String cat, DateTime d) => Expense(
     id: id, amount: a, description: desc, category: Expense.parseCategory(cat).$1, customCategory: Expense.parseCategory(cat).$2, date: d, paymentMethod: 'cash', createdAt: d, updatedAt: d);
 
 Widget host(List<Expense> items) {
+  SharedPreferences.setMockInitialValues({});
   final api = FakeApi();
   return MultiProvider(
     providers: [

@@ -25,6 +25,7 @@ export class UsersService {
       firstName: user.firstName,
       lastName: user.lastName,
       profilePicture: user.profilePicture,
+      phone: user.phone,
       isEmailVerified: user.isEmailVerified,
       financialGoals: user.financialGoals,
       createdAt: user.createdAt,
@@ -48,6 +49,7 @@ export class UsersService {
       user.email = updateUserDto.email;
     }
     if (updateUserDto.profilePicture) user.profilePicture = updateUserDto.profilePicture;
+    if (updateUserDto.phone !== undefined) user.phone = updateUserDto.phone || null;
     
     // Save updated user
     const updatedUser = await this.userRepository.save(user);
@@ -58,6 +60,7 @@ export class UsersService {
       firstName: updatedUser.firstName,
       lastName: updatedUser.lastName,
       profilePicture: updatedUser.profilePicture,
+      phone: updatedUser.phone,
       isEmailVerified: updatedUser.isEmailVerified,
       financialGoals: updatedUser.financialGoals,
       createdAt: updatedUser.createdAt,
@@ -129,6 +132,7 @@ export class UsersService {
       firstName: updatedUser.firstName,
       lastName: updatedUser.lastName,
       profilePicture: updatedUser.profilePicture,
+      phone: updatedUser.phone,
       isEmailVerified: updatedUser.isEmailVerified,
       financialGoals: updatedUser.financialGoals,
       createdAt: updatedUser.createdAt,

@@ -47,6 +47,7 @@ class FinanceApi {
     required DateTime date,
     String? receivingMethod,
     String? note,
+    String? accountId,
   }) async =>
       await _api.post(ApiConstants.income, {
         'amount': amount,
@@ -55,6 +56,7 @@ class FinanceApi {
         'date': _day(date),
         if (receivingMethod != null) 'receivingMethod': receivingMethod,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (accountId != null) 'accountId': accountId,
       });
   Future<Json> updateIncome(String id, Json changes) async =>
       await _api.put('${ApiConstants.income}/$id', changes);
@@ -79,4 +81,40 @@ class FinanceApi {
   Future<Json> preferences() async => await _api.get(ApiConstants.preferences);
   Future<Json> updatePreferences(Json changes) async =>
       await _api.put(ApiConstants.preferences, changes);
+
+  // Accounts (balances are computed by the server). delete throws ApiException(409) when it has history.
+  Future<List<Json>> accounts() async => _list(await _api.get(ApiConstants.accounts));
+  Future<Json> createAccount(String name, String type, double openingBalance) async =>
+      await _api.post(ApiConstants.accounts, {'name': name, 'type': type, 'openingBalance': openingBalance});
+  Future<Json> updateAccount(String id, Json changes) async =>
+      await _api.put('${ApiConstants.accounts}/$id', changes);
+  Future<void> deleteAccount(String id) => _api.delete('${ApiConstants.accounts}/$id');
+
+  // Transfers between accounts (never counted as income or expense)
+  Future<List<Json>> transfers({DateTime? from, DateTime? to, String? accountId}) async => _list(
+      await _api.get(ApiConstants.transfers, query: {
+        if (from != null) 'from': _day(from),
+        if (to != null) 'to': _day(to),
+        if (accountId != null) 'accountId': accountId,
+      }));
+  Future<Json> createTransfer({
+    required String fromAccountId,
+    required String toAccountId,
+    required double amount,
+    required DateTime date,
+    String? note,
+  }) async =>
+      await _api.post(ApiConstants.transfers, {
+        'fromAccountId': fromAccountId,
+        'toAccountId': toAccountId,
+        'amount': amount,
+        'date': _day(date),
+        if (note != null && note.isNotEmpty) 'note': note,
+      });
+  Future<Json> updateTransfer(String id, Json changes) async =>
+      await _api.put('${ApiConstants.transfers}/$id', changes);
+  Future<void> deleteTransfer(String id) => _api.delete('${ApiConstants.transfers}/$id');
+
+  // Built-in currency list: [{code, symbol, decimals, name}]
+  Future<List<Json>> currencies() async => _list(await _api.get(ApiConstants.currencies));
 }

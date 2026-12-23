@@ -15,6 +15,9 @@ import { IncomeModule } from './modules/income/income.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { BudgetsModule } from './modules/budgets/budgets.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { AccountsModule } from './modules/accounts/accounts.module';
+import { TransfersModule } from './modules/transfers/transfers.module';
+import { MetaModule } from './modules/meta/meta.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -34,6 +37,9 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     BudgetsModule,
     AnalyticsModule,
     NotificationsModule,
+    AccountsModule,
+    TransfersModule,
+    MetaModule,
   ],
   controllers: [AppController],
   providers: [

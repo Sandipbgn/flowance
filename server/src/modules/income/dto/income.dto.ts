@@ -1,4 +1,4 @@
-import { IsDate, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, Max, MaxLength } from 'class-validator';
+import { IsDate, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PartialType } from '@nestjs/swagger';
 import { TransactionFilterDto } from '../../../common/transaction-filter';
@@ -11,6 +11,8 @@ export class CreateIncomeDto {
   @IsOptional() @IsString() @MaxLength(50) receivingMethod?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
   @IsOptional() @IsString() @MaxLength(500) tags?: string;
+  /** Optional account this belongs to; must be one of the user's accounts. */
+  @IsOptional() @IsUUID() accountId?: string | null;
 }
 
 export class UpdateIncomeDto extends PartialType(CreateIncomeDto) {}

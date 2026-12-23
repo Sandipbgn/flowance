@@ -3,6 +3,7 @@ class User {
   final String email;
   final String firstName;
   final String lastName;
+  final String? phone;
   final String? profilePicture;
   final String? profilePictureUrl; // Added missing property
   final bool isEmailVerified;
@@ -14,6 +15,7 @@ class User {
     required this.email,
     required this.firstName,
     required this.lastName,
+    this.phone,
     this.profilePicture,
     this.profilePictureUrl, // Added to constructor
     required this.isEmailVerified,
@@ -31,6 +33,7 @@ class User {
       email: json['email'] ?? '',
       firstName: json['firstName'] ?? '',
       lastName: json['lastName'] ?? '',
+      phone: json['phone'] as String?,
       profilePicture: json['profilePicture'],
       profilePictureUrl: json['profilePictureUrl'],
       isEmailVerified: json['isEmailVerified'] ?? false,
@@ -48,6 +51,7 @@ class User {
       'email': email,
       'firstName': firstName,
       'lastName': lastName,
+      'phone': phone,
       'profilePicture': profilePicture,
       'profilePictureUrl': profilePictureUrl, // Add to toJson
       'isEmailVerified': isEmailVerified,
@@ -62,6 +66,7 @@ class User {
     String? email,
     String? firstName,
     String? lastName,
+    String? phone,
     String? profilePicture,
     String? profilePictureUrl, // Add to copyWith
     bool? isEmailVerified,
@@ -73,6 +78,7 @@ class User {
       email: email ?? this.email,
       firstName: firstName ?? this.firstName,
       lastName: lastName ?? this.lastName,
+      phone: phone ?? this.phone,
       profilePicture: profilePicture ?? this.profilePicture,
       profilePictureUrl:
           profilePictureUrl ?? this.profilePictureUrl, // Add to return

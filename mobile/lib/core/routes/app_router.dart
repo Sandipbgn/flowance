@@ -17,6 +17,7 @@ import '../../screens/notifications/notifications_screen.dart';
 import '../../screens/profile/preferences_screen.dart';
 import '../../screens/add/add_transaction_screen.dart';
 import '../../screens/activity/activity_screen.dart';
+import '../../screens/accounts/accounts_screen.dart';
 
 class AppRouter {
   // Used by MaterialApp.onGenerateRoute: every Navigator.pushNamed in the app lands here.
@@ -75,6 +76,11 @@ class AppRouter {
         return page(args is Map<String, dynamic>
             ? AddTransactionScreen(income: true, incomeData: args)
             : const AddTransactionScreen(income: true));
+      case AppRoutes.accounts:
+        return page(const AccountsScreen());
+      case AppRoutes.editTransfer:
+        // arguments: a transfer JSON map to edit
+        return page(args is Map<String, dynamic> ? AddTransactionScreen(transferData: args) : const AddTransactionScreen());
       case AppRoutes.manageCatalog:
         return page(const ManageCatalogScreen());
       case AppRoutes.notifications:
@@ -110,6 +116,8 @@ class AppRoutes {
   // Server-backed features
   static const String income = '/income';
   static const String addIncome = '/income/add';
+  static const String accounts = '/accounts';
+  static const String editTransfer = '/transfers/edit';
   static const String manageCatalog = '/catalog';
   static const String notifications = '/notifications';
   static const String preferences = '/profile/preferences';

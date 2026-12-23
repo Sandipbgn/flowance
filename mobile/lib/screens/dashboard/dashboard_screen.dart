@@ -6,11 +6,14 @@ import '../../core/repositories/budget_repository.dart';
 import '../../core/repositories/expense_repository.dart';
 import '../../models/expense_model.dart';
 import '../../core/routes/app_router.dart';
+import '../../core/services/account_cache.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/finance_api.dart';
 import '../../core/services/preferences_service.dart';
 import '../../core/services/sync_service.dart';
+import '../../models/account_model.dart';
+import '../../widgets/account_widgets.dart';
 import '../../widgets/ui.dart';
 
 /// Home: this month at a glance (spent vs budget, trend, categories, latest).
@@ -32,6 +35,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _loading = true;
   bool _offline = false;
   bool _unread = false;
+  AccountsResult? _accounts;
   String? _error;
   // First day of the month being shown; never later than the current month.
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
@@ -92,6 +96,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           unread = (await api.notifications(unreadOnly: true)).isNotEmpty;
         } catch (_) {}
       }
+      final accounts = await loadAccounts(api);
       final shownDays = _isCurrent ? DateTime.now().day : last.day;
       final daily = List<double>.filled(shownDays, 0);
       var largest = 0.0, title = '';
@@ -106,6 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _offline = offline;
       _unread = unread;
       setState(() {
+        _accounts = accounts;
         _data = dash;
         _daily = daily;
         _count = month.length;
@@ -285,6 +291,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               _welcome(theme),
               const SizedBox(height: 16),
             ],
+            _accountsCard(prefs, theme),
+            const SizedBox(height: 16),
             FlowCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -336,6 +344,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ]),
         ),
+      ]),
+    );
+  }
+
+  Future<void> _openAccounts() async {
+    await Navigator.of(context).pushNamed(AppRoutes.accounts);
+    if (mounted) _load();
+  }
+
+  /// Net worth plus the top accounts, or a prompt to add the first one.
+  Widget _accountsCard(PreferencesService prefs, ThemeData theme) {
+    final r = _accounts;
+    final active = activeAccounts(r?.accounts ?? const []);
+    if (active.isEmpty) {
+      return FlowCard(
+        key: const ValueKey('accounts_prompt'),
+        onTap: _openAccounts,
+        child: Row(children: [
+          const IconTile(icon: Icons.account_balance_wallet_outlined, color: AppTheme.indigo),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Add an account', style: theme.textTheme.titleMedium),
+              Text('Track cash, bank and wallet balances.', style: theme.textTheme.bodySmall),
+            ]),
+          ),
+          const Icon(Icons.chevron_right),
+        ]),
+      );
+    }
+    final top = [...active]..sort((a, b) => b.balance.compareTo(a.balance));
+    return FlowCard(
+      key: const ValueKey('accounts_card'),
+      onTap: _openAccounts,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text(r!.offline ? 'Accounts (offline)' : 'Accounts', style: theme.textTheme.titleMedium)),
+          const Text('See all', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.indigo)),
+        ]),
+        const SizedBox(height: 4),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(prefs.formatMoney(netWorth(active)), style: AppTheme.amount(context, size: 26))),
+        Text('Net worth', style: theme.textTheme.bodySmall),
+        const SizedBox(height: 10),
+        for (final a in top.take(3))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Icon(accountVisual(a.type).icon, size: 18, color: accountVisual(a.type).color),
+              const SizedBox(width: 8),
+              Expanded(child: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 8),
+              Text(prefs.formatMoney(a.balance), style: AppTheme.amount(context, size: 14)),
+            ]),
+          ),
+        if (active.length > 3) Text('+${active.length - 3} more', style: theme.textTheme.bodySmall),
       ]),
     );
   }

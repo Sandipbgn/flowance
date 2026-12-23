@@ -68,6 +68,7 @@ class SyncService {
         if (r['tags'] != null) 'tags': r['tags'],
         if (r['paymentMethod'] != null) 'paymentMethod': r['paymentMethod'],
         if (r['note'] != null) 'note': r['note'],
+        if (r['accountId'] != null) 'accountId': r['accountId'],
       };
 
   Map<String, dynamic> _budgetBody(Map<String, Object?> r) => {
@@ -87,6 +88,7 @@ class SyncService {
         'tags': j['tags'],
         'paymentMethod': j['paymentMethod'],
         'note': j['note'],
+        'accountId': j['accountId'],
         'createdAt': j['createdAt'],
         'updatedAt': j['updatedAt'],
       };

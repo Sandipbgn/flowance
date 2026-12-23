@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
+import '../constants/currencies.dart';
 import 'finance_api.dart';
 
 /// User settings (currency, date format, theme, notification toggles).
@@ -11,10 +12,6 @@ class PreferencesService extends ChangeNotifier {
   static final _log = Logger('PreferencesService');
   static const _cacheKey = 'preferences';
   static const dateFormats = ['YYYY-MM-DD', 'DD/MM/YYYY', 'MM/DD/YYYY'];
-  static const currencies = ['NPR', 'INR', 'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'JPY'];
-  static const _symbols = {
-    'USD': '\$', 'EUR': '€', 'GBP': '£', 'INR': '₹', 'NPR': 'Rs ', 'AUD': 'A\$', 'CAD': 'C\$', 'JPY': '¥',
-  };
 
   final FinanceApi _api;
   PreferencesService(this._api);
@@ -31,15 +28,13 @@ class PreferencesService extends ChangeNotifier {
         _ => ThemeMode.system,
       };
 
-  /// e.g. "$1,234.50" using the chosen currency.
-  String formatMoney(num amount) {
-    final symbol = _symbols[currency] ?? '$currency ';
-    final whole0 = currency == 'JPY' || amount == amount.roundToDouble(); // 450 shows as 450, 450.5 as 450.50
-    final fixed = amount.abs().toStringAsFixed(whole0 ? 0 : 2);
-    final parts = fixed.split('.');
-    final whole = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
-    return '${amount < 0 ? '-' : ''}$symbol$whole${parts.length > 1 ? '.${parts[1]}' : ''}';
-  }
+  Currency get currencyInfo => currencyFor(currency);
+
+  /// Symbol of the chosen currency, e.g. "Rs" or "\$".
+  String get symbol => currencyInfo.symbol;
+
+  /// e.g. "$1,234.50", "Rs 1,200", "₹1,00,000" using the chosen currency.
+  String formatMoney(num amount) => formatCurrency(amount, currencyInfo);
 
   String formatDate(DateTime d) {
     final dd = d.day.toString().padLeft(2, '0');
@@ -52,7 +47,8 @@ class PreferencesService extends ChangeNotifier {
   }
 
   void _apply(Map<String, dynamic> j) {
-    currency = j['currency'] ?? currency;
+    final c = j['currency'];
+    if (c is String && c.isNotEmpty) currency = c;
     dateFormat = j['dateFormat'] ?? dateFormat;
     theme = j['theme'] ?? theme;
     final n = j['notifications'] as Map<String, dynamic>?;

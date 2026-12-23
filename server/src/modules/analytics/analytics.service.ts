@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { Expense } from '../expenses/entities/expense.entity';
 import { Income } from '../income/entities/income.entity';
+import { AccountsService } from '../accounts/accounts.service';
 import { BudgetsService } from '../budgets/budgets.service';
 import { Period, Range, iso, monthRange, periodRange } from '../../common/period';
 
@@ -24,6 +25,7 @@ export class AnalyticsService {
     @InjectRepository(Expense) private readonly expenses: Repository<Expense>,
     @InjectRepository(Income) private readonly incomes: Repository<Income>,
     private readonly budgets: BudgetsService,
+    private readonly accounts: AccountsService,
   ) {}
 
   // ponytail: loads rows and aggregates in JS; move to SQL GROUP BY if a user has >100k rows per range.
@@ -58,6 +60,7 @@ export class AnalyticsService {
       recentTransactions,
       spendingByCategory: byCategory(d.expenses),
       budgetUsage: await this.budgets.findAll(userId, { month: m, year: y }),
+      accounts: await this.accounts.list(userId), // all-time balances; transfers never enter the income/expense totals above
     };
   }
 
