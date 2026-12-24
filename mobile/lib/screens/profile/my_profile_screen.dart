@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/local/local_attachment_repository.dart';
@@ -12,9 +11,8 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/user_model.dart';
 import '../../widgets/settings_widgets.dart';
-import '../../widgets/ui.dart';
 import 'account_actions.dart';
-import 'profile_logic.dart';
+import 'profile_header.dart';
 import 'profile_sheets.dart';
 import 'profile_stats.dart';
 
@@ -104,148 +102,98 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     final red = AppTheme.money(context, income: false);
     final nav = Navigator.of(context);
     final phone = (user.phone ?? '').trim();
+    final dark = AppTheme.isDark(context);
+    final green = dark ? AppTheme.secondaryLightColor : AppTheme.secondaryColor;
+    const amber = AppTheme.warningColor;
+    const slate = Color(0xFF64708F);
+    final sub = AppTheme.sub(context);
+    Widget value(String v, {Widget? after}) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(v, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: sub)),
+          if (after != null) ...[const SizedBox(width: 4), after] else Icon(Icons.chevron_right, color: sub),
+        ]);
+    final statsH = ProfileStatsTiles.heightFor(context);
+    const gap = SizedBox(height: 20);
     return Scaffold(
-      body: ListView(padding: EdgeInsets.zero, children: [
-        _Hero(user: user, onEdit: _edit),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _StatsStrip(stats: _stats),
-            const SizedBox(height: 20),
-            SettingsGroup(title: 'Personal details', children: [
-              SettingsRow(icon: Icons.person_outline, title: user.fullName.trim(), subtitle: 'Name · needs internet to change', onTap: _edit),
-              SettingsRow(icon: Icons.mail_outline, title: user.email, subtitle: 'Email · used to sign in'),
-              SettingsRow(icon: Icons.phone_outlined, title: phone.isEmpty ? 'Add a phone number' : phone, subtitle: 'Phone · optional', onTap: _edit),
-            ]),
-            const SizedBox(height: 20),
-            SettingsGroup(title: 'Money', children: [
-              SettingsRow(icon: Icons.payments_outlined, title: 'Display currency', subtitle: '${prefs.currencyInfo.code} · ${prefs.currencyInfo.symbol} · ${prefs.currencyInfo.name}', onTap: _currency),
-              SettingsRow(icon: Icons.account_balance_wallet_outlined, title: 'Accounts', subtitle: 'Cash, bank and wallets', onTap: () => nav.pushNamed(AppRoutes.accounts).then((_) => _loadStats())),
-            ]),
-            const SizedBox(height: 20),
-            SettingsGroup(title: 'Security', children: [
-              SettingsRow(icon: Icons.lock_outline, title: 'Change password', subtitle: 'Needs internet. Signs you out everywhere.', onTap: () => changePasswordFlow(context)),
-              SettingsSwitch(
-                icon: Icons.fingerprint,
-                title: 'App lock',
-                subtitle: lock.supported ? 'Ask for your fingerprint, face or phone PIN when you open Flowance' : 'Set a screen lock on this phone to use app lock',
-                value: lock.enabled,
-                onChanged: lock.supported
-                    ? (on) async {
-                        final ok = await lock.setEnabled(on);
-                        if (!ok && on && mounted) _toast('App lock was not turned on. Confirm with your fingerprint, face or PIN to enable it.');
-                      }
-                    : null,
+      body: CustomScrollView(slivers: [
+        ProfileHero(user: user, stats: _stats, onEdit: _edit),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            // The tiles reach up kStatsOverlap px into the hero; the sliver is that much shorter.
+            child: SizedBox(
+              height: statsH - kStatsOverlap,
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: statsH,
+                maxHeight: statsH,
+                child: Transform.translate(offset: const Offset(0, -kStatsOverlap), child: ProfileStatsTiles(stats: _stats)),
               ),
-              SettingsRow(icon: Icons.devices_outlined, title: 'Signed-in devices', subtitle: 'See and sign out your devices', onTap: () => nav.pushNamed(AppRoutes.devices)),
-            ]),
-            const SizedBox(height: 20),
-            SettingsGroup(title: 'Data', children: [
-              SettingsRow(icon: Icons.ios_share, title: 'Export my data', subtitle: _exporting ? 'Preparing your file…' : 'Share all transactions on this phone as a CSV file', onTap: _export),
-              SettingsRow(icon: Icons.delete_outline, title: 'Delete account and data', subtitle: 'Permanently erases your account from our servers', color: red, onTap: () => showDeleteAccount(context)),
-            ]),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 24 + MediaQuery.of(context).padding.bottom),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              SettingsGroup(title: 'Personal details', children: [
+                SettingsRow(icon: Icons.person_outline, title: user.fullName.trim(), subtitle: 'Name · needs internet to change', onTap: _edit),
+                SettingsRow(icon: Icons.mail_outline, title: user.email, subtitle: 'Email · used to sign in'),
+                SettingsRow(icon: Icons.phone_outlined, title: phone.isEmpty ? 'Add a phone number' : phone, subtitle: 'Phone · optional', onTap: _edit),
+              ]),
+              gap,
+              SettingsGroup(title: 'Money', children: [
+                SettingsRow(
+                    icon: Icons.payments_outlined,
+                    color: green,
+                    title: 'Display currency',
+                    subtitle: '${prefs.currencyInfo.symbol} · ${prefs.currencyInfo.name}',
+                    trailing: value(prefs.currencyInfo.code),
+                    onTap: _currency),
+                SettingsRow(
+                    icon: Icons.account_balance_wallet_outlined,
+                    color: green,
+                    title: 'Accounts',
+                    subtitle: 'Cash, bank and wallets',
+                    trailing: value(_stats?.accounts?.toString() ?? ''),
+                    onTap: () => nav.pushNamed(AppRoutes.accounts).then((_) => _loadStats())),
+              ]),
+              gap,
+              SettingsGroup(title: 'Security', children: [
+                SettingsRow(icon: Icons.lock_outline, color: amber, title: 'Change password', subtitle: 'Needs internet. Signs you out everywhere.', onTap: () => changePasswordFlow(context)),
+                SettingsRow(
+                  icon: Icons.fingerprint,
+                  color: amber,
+                  title: 'App lock',
+                  subtitle: lock.supported ? 'Ask for your fingerprint, face or phone PIN when you open Flowance' : 'Set a screen lock on this phone to use app lock',
+                  onTap: lock.supported ? () => _setLock(lock, !lock.enabled) : null,
+                  trailing: value(lock.enabled ? 'On' : 'Off', after: Switch(value: lock.enabled, onChanged: lock.supported ? (on) => _setLock(lock, on) : null)),
+                ),
+                SettingsRow(icon: Icons.devices_outlined, color: amber, title: 'Signed-in devices', subtitle: 'See and sign out your devices', onTap: () => nav.pushNamed(AppRoutes.devices)),
+              ]),
+              gap,
+              SettingsGroup(title: 'Data', children: [
+                SettingsRow(icon: Icons.ios_share, color: slate, title: 'Export my data', subtitle: _exporting ? 'Preparing your file…' : 'Share all transactions on this phone as a CSV file', onTap: _export),
+                const SizedBox(height: 8),
+                SettingsRow(icon: Icons.delete_outline, title: 'Delete account and data', subtitle: 'Permanently erases your account from our servers', color: red, onTap: () => showDeleteAccount(context)),
+              ]),
+              const SizedBox(height: 12),
+              TextButton.icon(
                 onPressed: () => confirmSignOut(context, onBusy: (b) {
                   if (mounted) setState(() => _busy = b);
                 }),
-                icon: const Icon(Icons.logout),
+                icon: const Icon(Icons.logout, size: 20),
                 label: const Text('Sign out'),
-                style: OutlinedButton.styleFrom(foregroundColor: red, side: BorderSide(color: red, width: 1.5)),
+                style: TextButton.styleFrom(foregroundColor: red, minimumSize: const Size.fromHeight(52), textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               ),
-            ),
-            SizedBox(height: 24 + MediaQuery.of(context).padding.bottom),
-          ]),
-        ),
-      ]),
-    );
-  }
-}
-
-class _Hero extends StatelessWidget {
-  final User user;
-  final VoidCallback onEdit;
-  const _Hero({required this.user, required this.onEdit});
-
-  @override
-  Widget build(BuildContext context) {
-    const white = TextStyle(color: Colors.white);
-    return GradientHeader(
-      padding: EdgeInsets.fromLTRB(8, MediaQuery.of(context).padding.top + 4, 8, 24),
-      child: Column(children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.of(context).maybePop()),
-        ),
-        Semantics(
-          label: 'Avatar for ${user.fullName.trim()}',
-          excludeSemantics: true,
-          child: Container(
-            width: 96,
-            height: 96,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: avatarColor(user.fullName), shape: BoxShape.circle, border: Border.all(color: Colors.white.withOpacity(0.85), width: 3)),
-            child: Text(initialsOf(user.firstName, user.lastName), style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800)),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(children: [
-            const SizedBox(height: 12),
-            Text(user.fullName.trim(), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: white.copyWith(fontSize: 24, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 2),
-            Text(user.email, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: white.copyWith(color: Colors.white70)),
-            if (user.createdAt != null)
-              Text('Member since ${DateFormat('MMMM yyyy').format(user.createdAt!.toLocal())}', textAlign: TextAlign.center, style: white.copyWith(color: Colors.white70, fontSize: 13)),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Edit profile'),
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70), minimumSize: const Size(48, 48)),
-            ),
-          ]),
-        ),
-      ]),
-    );
-  }
-}
-
-class _StatsStrip extends StatelessWidget {
-  final ProfileStats? stats;
-  const _StatsStrip({required this.stats});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = stats;
-    String v(int? n) => s == null ? '…' : (n == null ? '—' : NumberFormat.decimalPattern().format(n));
-    Widget tile(String key, String value, String label) => Expanded(
-          child: Semantics(
-            container: true,
-            label: '$label: $value',
-            excludeSemantics: true,
-            child: Column(children: [
-              FittedBox(fit: BoxFit.scaleDown, child: Text(value, key: ValueKey(key), style: AppTheme.amount(context, size: 24))),
-              const SizedBox(height: 2),
-              Text(label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
             ]),
           ),
-        );
-    return FlowCard(
-      key: const ValueKey('profile_stats'),
-      child: Column(children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          tile('stat_tx', v(s?.transactions), 'Transactions logged'),
-          tile('stat_streak', v(s?.streak), 'Day streak'),
-        ]),
-        const SizedBox(height: 14),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          tile('stat_acc', v(s?.accounts), 'Accounts'),
-          tile('stat_bills', v(s?.bills), 'Bills attached'),
-        ]),
+        ),
       ]),
     );
+  }
+
+  Future<void> _setLock(AppLockService lock, bool on) async {
+    final ok = await lock.setEnabled(on);
+    if (!ok && on && mounted) _toast('App lock was not turned on. Confirm with your fingerprint, face or PIN to enable it.');
   }
 }

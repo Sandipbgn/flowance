@@ -22,6 +22,7 @@ import 'package:flowance/models/expense_model.dart';
 import 'package:flowance/screens/dashboard/dashboard_screen.dart';
 import 'package:flowance/screens/profile/my_profile_screen.dart';
 import 'package:flowance/screens/profile/profile_screen.dart';
+import 'package:flowance/screens/profile/profile_header.dart';
 import 'package:flowance/screens/profile/profile_stats.dart';
 import 'package:flowance/screens/profile/signed_in_devices_screen.dart';
 import 'package:flutter/material.dart';
@@ -152,6 +153,15 @@ void main() {
     });
   });
 
+  test('lastDaysLogged: 7 flags oldest first, today last; future and old dates ignored', () {
+    final today = DateTime(2026, 12, 24);
+    final w = lastDaysLogged([DateTime(2026, 12, 24, 9), DateTime(2026, 12, 22), DateTime(2026, 12, 18), DateTime(2026, 12, 17), DateTime(2026, 12, 25)], today);
+    expect(w, [true, false, false, false, true, false, true]);
+    expect(lastDaysLogged([], today), List.filled(7, false));
+    expect(lastDaysLogged([DateTime(2026, 1, 1)], DateTime(2026, 1, 2)).last, false); // crosses year end without throwing
+    expect(lastDaysLogged([DateTime(2025, 12, 31)], DateTime(2026, 1, 2))[4], true);
+  });
+
   test('ProfileStats: a failing query gives null for that field only', () async {
     final s = await ProfileStats.load(_FailingExpenses(), FakeIncomes(), FakeAccounts([const Account(id: 'a', name: 'Cash'), const Account(id: 'b', name: 'Old', archived: true)]),
         FakeAttachmentRepo()..total = 4);
@@ -176,6 +186,7 @@ void main() {
   group('my profile', () {
     testWidgets('renders offline from local data, no overflow at 1.5x text on 360x640', (t) async {
       _phone(t);
+      final sem = t.ensureSemantics();
       final now = DateTime.now();
       final expenses = FakeExpenses([
         for (var i = 0; i < 3; i++)
@@ -185,9 +196,11 @@ void main() {
           expenses: expenses, accounts: FakeAccounts([const Account(id: 'a', name: 'Cash')]), attachments: FakeAttachmentRepo()..total = 2, scale: 1.5));
       await t.pumpAndSettle();
       expect(find.text('Sandip Bajagain'), findsWidgets);
-      expect(find.text('SB'), findsOneWidget);
-      expect(find.text('Member since March 2025'), findsOneWidget);
-      expect(find.text('Edit profile'), findsOneWidget);
+      expect(find.text('SB'), findsWidgets);
+      expect(find.text('Member since Mar 2025'), findsOneWidget);
+      expect(find.byTooltip('Edit profile'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Logged on 3 of the last 7 days')), findsOneWidget);
+      expect(find.text('3 of 7 days logged this week'), findsOneWidget);
       expect(t.widget<Text>(find.byKey(const ValueKey('stat_tx'))).data, '3');
       expect(t.widget<Text>(find.byKey(const ValueKey('stat_streak'))).data, '3');
       expect(t.widget<Text>(find.byKey(const ValueKey('stat_acc'))).data, '1');
@@ -197,13 +210,48 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
       expect(t.takeException(), isNull);
+      sem.dispose();
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets('collapses on scroll without errors, no overflow at 360x640 1.5x (${dark ? 'dark' : 'light'})', (t) async {
+        _phone(t);
+        final app = await _app(const MyProfileScreen(), scale: 1.5);
+        await t.pumpWidget(Theme(data: dark ? ThemeData.dark() : ThemeData.light(), child: app));
+        await t.pumpAndSettle();
+        await t.drag(find.byType(CustomScrollView), const Offset(0, -140));
+        await t.pump();
+        await t.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+        await t.pumpAndSettle();
+        expect(find.byTooltip('Back'), findsOneWidget);
+        expect(find.byTooltip('Edit profile'), findsOneWidget);
+        await t.drag(find.byType(CustomScrollView), const Offset(0, 3000));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('ring skips its animation with reduced motion and is announced', (t) async {
+      final app = await _app(const MyProfileScreen());
+      await t.pumpWidget(MediaQuery(data: const MediaQueryData(disableAnimations: true), child: app));
+      await t.pump();
+      await t.pump();
+      final painter = (t.widgetList<CustomPaint>(find.descendant(of: find.byType(WeekRing), matching: find.byType(CustomPaint))).first.painter as WeekRingPainter);
+      expect(painter.progress, 1);
+      await t.pumpAndSettle();
+    });
+
+    test('WeekRingPainter repaints on change', () {
+      const a = WeekRingPainter(days: [true, false, false, false, false, false, true]);
+      expect(a.shouldRepaint(const WeekRingPainter(days: [true, false, false, false, false, false, true], progress: 0.5)), isTrue);
+      expect(a.shouldRepaint(const WeekRingPainter(days: [true, false, false, false, false, false, true])), isFalse);
     });
 
     testWidgets('Signed-in devices row opens the devices route; back button present', (t) async {
       await t.pumpWidget(await _app(const MyProfileScreen()));
       await t.pumpAndSettle();
       expect(find.byTooltip('Back'), findsOneWidget);
-      await t.ensureVisible(find.text('Signed-in devices'));
+      await t.scrollUntilVisible(find.text('Signed-in devices'), 200, scrollable: find.byType(Scrollable).first);
       await t.pumpAndSettle();
       await t.tap(find.text('Signed-in devices'));
       await t.pumpAndSettle();
