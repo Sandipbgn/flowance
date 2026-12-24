@@ -155,6 +155,9 @@ class FakePayments implements PaymentMethodRepository {
 
 /// Add form tests: no photos, no database.
 class FakeAttachmentRepo extends LocalAttachmentRepository {
+  int total = 0;
+  @override
+  Future<int> count() async => total;
   @override
   Future<List<Attachment>> forOwner(String ownerType, String ownerId) async => [];
   @override

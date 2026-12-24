@@ -126,9 +126,9 @@ class AnalyticsService {
     }
     final recent = <({DateTime date, DateTime created, Map<String, dynamic> row})>[
       for (final e in expenses)
-        (date: e.date, created: e.createdAt, row: {'id': e.id, 'type': 'expense', 'amount': e.amount, 'category': e.categoryKey, 'description': e.description, 'date': _iso(e.date)}),
+        (date: e.date, created: e.createdAt, row: {'id': e.id, 'type': 'expense', 'amount': e.amount, 'category': e.categoryKey, 'description': e.description, 'accountId': e.accountId, 'date': _iso(e.date)}),
       for (final i in incomes)
-        (date: i.date, created: i.createdAt, row: {'id': i.id, 'type': 'income', 'amount': i.amount, 'category': i.category, 'description': i.description, 'date': _iso(i.date)}),
+        (date: i.date, created: i.createdAt, row: {'id': i.id, 'type': 'income', 'amount': i.amount, 'category': i.category, 'description': i.description, 'accountId': i.accountId, 'date': _iso(i.date)}),
     ]..sort((a, b) {
         final c = b.date.compareTo(a.date);
         return c != 0 ? c : b.created.compareTo(a.created);

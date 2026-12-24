@@ -22,7 +22,7 @@ void main() {
       AppRoutes.splash, AppRoutes.login, AppRoutes.register, AppRoutes.home,
       AppRoutes.budget, AppRoutes.createBudget, AppRoutes.expenses,
       AppRoutes.addExpense, AppRoutes.editExpense, AppRoutes.insights,
-      AppRoutes.profile, AppRoutes.savings, AppRoutes.createSavingGoal,
+      AppRoutes.profile, AppRoutes.me, AppRoutes.devices, AppRoutes.savings, AppRoutes.createSavingGoal,
       AppRoutes.income, AppRoutes.addIncome, AppRoutes.manageCatalog,
       AppRoutes.notifications, AppRoutes.preferences, AppRoutes.activity,
       AppRoutes.syncStatus, '/savings/abc-123', '/savings/abc-123/edit',

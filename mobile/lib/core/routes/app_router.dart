@@ -9,6 +9,8 @@ import '../../screens/budget/budget_overview_screen.dart';
 import '../../screens/budget/create_budget_screen.dart';
 import '../../screens/insights/insights_screen.dart';
 import '../../screens/profile/profile_screen.dart';
+import '../../screens/profile/my_profile_screen.dart';
+import '../../screens/profile/signed_in_devices_screen.dart';
 import '../../screens/savings/savings_goals_screen.dart';
 import '../../screens/savings/create_saving_goal_screen.dart';
 import '../../screens/savings/saving_goal_details_screen.dart';
@@ -66,6 +68,10 @@ class AppRouter {
         return page(const InsightsScreen());
       case AppRoutes.profile:
         return page(const ProfileScreen());
+      case AppRoutes.me:
+        return page(const MyProfileScreen());
+      case AppRoutes.devices:
+        return page(const SignedInDevicesScreen());
       case AppRoutes.savings:
         return page(const SavingsGoalsScreen());
       case AppRoutes.createSavingGoal:
@@ -115,6 +121,8 @@ class AppRoutes {
   static const String activity = '/activity';
   static const String insights = '/insights';
   static const String profile = '/profile';
+  static const String me = '/me';
+  static const String devices = '/me/devices';
 
   // Server-backed features
   static const String income = '/income';

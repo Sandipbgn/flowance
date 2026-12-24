@@ -14,6 +14,11 @@ class FinanceApi {
   Json _obj(dynamic v) => jObj(v) ?? (throw ApiException(0, 'Unexpected response from server'));
   String _day(DateTime d) => d.toIso8601String().split('T').first;
 
+  // Signed-in devices (server sessions). The current one has `current: true`.
+  Future<List<Json>> sessions() async => _list(await _api.get('/auth/sessions'));
+  Future<void> revokeSession(String id) => _api.delete('/auth/sessions/$id');
+  Future<void> logoutAll() => _api.post('/auth/logout-all', {});
+
   // Dashboard / reports / insights
   Future<Json> dashboard({DateTime? from, DateTime? to}) async => _obj(await _api.get(
         ApiConstants.dashboard,

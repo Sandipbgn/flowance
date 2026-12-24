@@ -18,6 +18,14 @@ import '../../widgets/sync_chip.dart';
 import '../../widgets/ui.dart';
 
 /// Home: this month at a glance (spent vs budget, trend, categories, latest).
+/// 'Today', 'Yesterday', '12 Nov' (this year) or the user's own date format for other years.
+String friendlyDay(DateTime d, DateTime now, String Function(DateTime) formatOther) {
+  final days = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return d.year == now.year ? DateFormat('d MMM').format(d) : formatOther(d);
+}
+
 class DashboardScreen extends StatefulWidget {
   /// Opens the Insight tab (set by the shell).
   final VoidCallback? onSeeAll;
@@ -179,10 +187,26 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
             padding: EdgeInsets.fromLTRB(20, MediaQuery.of(context).padding.top + 14, 20, 56),
             child: Column(children: [
               Row(children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: Colors.white.withOpacity(0.22),
-                  child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                Semantics(
+                  button: true,
+                  label: 'Open your profile',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    key: const ValueKey('home_avatar'),
+                    customBorder: const CircleBorder(),
+                    onTap: () => Navigator.of(context).pushNamed(AppRoutes.me),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Center(
+                        child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: Colors.white.withOpacity(0.22),
+                          child: Text(initials, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 Expanded(
                   child: Center(
@@ -280,14 +304,14 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
             ),
             const SizedBox(height: 20),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text('Categories', style: theme.textTheme.titleLarge),
+              Flexible(child: Text('Categories', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge)),
               TextButton(onPressed: widget.onSeeAll, child: const Text('View all')),
             ]),
             if (catBudgets.isEmpty && byCat.isEmpty)
               FlowCard(child: Text(_isCurrent ? 'No spending yet this month.' : 'No spending recorded in ${DateFormat('MMMM').format(_month)}.', style: theme.textTheme.bodySmall))
             else
               SizedBox(
-                height: 132,
+                height: MediaQuery.textScalerOf(context).scale(132), // grows with the font size so cards never overflow
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   clipBehavior: Clip.none,
@@ -301,7 +325,7 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
               ),
             const SizedBox(height: 20),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text('Latest', style: theme.textTheme.titleLarge),
+              Flexible(child: Text('Latest', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge)),
               TextButton(onPressed: () => _openActivity(), child: const Text('View all')),
             ]),
             FlowCard(
@@ -411,6 +435,9 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
     final v = catVisual(cat);
     final desc = '${t['description'] ?? ''}'.trim();
     final date = DateTime.tryParse('${t['date']}');
+    final title = desc.isEmpty || desc.toLowerCase() == cat.toLowerCase() ? capitalize(cat) : desc;
+    final account = accountById(_accounts ?? const [], t['accountId'] as String?)?.name;
+    final sub = [capitalize(cat), if (date != null) friendlyDay(date, DateTime.now(), prefs.formatDate), if (account != null && account.isNotEmpty) account].join(' · ');
     return InkWell(
       onTap: () => _editRecent(t),
       child: Container(
@@ -421,8 +448,8 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(desc.isEmpty ? capitalize(cat) : desc, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
-            Text('${capitalize(cat)}${date == null ? '' : ' • ${prefs.formatDate(date)}'}', style: Theme.of(context).textTheme.bodySmall),
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
           ]),
         ),
         const SizedBox(width: 8),

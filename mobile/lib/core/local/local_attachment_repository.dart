@@ -77,6 +77,9 @@ class LocalAttachmentRepository {
     return rows.map(Attachment.fromRow).toList();
   }
 
+  /// Every attachment on this phone (profile stats).
+  Future<int> count() async => Sqflite.firstIntValue(await (await dbProvider.database).rawQuery('SELECT COUNT(*) FROM attachments')) ?? 0;
+
   Future<Attachment?> byId(String id) async {
     final d = await dbProvider.database;
     final rows = await d.query('attachments', where: 'id = ?', whereArgs: [id]);
