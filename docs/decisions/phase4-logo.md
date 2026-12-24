@@ -13,3 +13,7 @@ Decision (made without asking, per project rule). Mark: a rounded, one-stroke **
 Delivery: Android legacy rounded icon, adaptive icon (indigo background layer + mark kept inside the 66% safe zone) and a monochrome layer for themed icons; iOS full-bleed 1024 master with no alpha; in-app splash uses `assets/images/logo.png`; Android launch background and Android 12 splash background are #4F4FD8 (before: white + default Flutter logo). App label is now "Flowance".
 
 Regenerate: `python3 mobile/tool/make_icons.py` (Pillow). Not verified on iOS (no Xcode).
+
+## Application id (2026-12-24)
+
+`com.example.flowance` -> `com.syntaxkitchen.flowance` (Android `applicationId` + `namespace`, Kotlin package directory, iOS bundle id and its RunnerTests). The owner asked for "syntax-kitchen"; Android/Java package segments cannot contain hyphens, so the segment is `syntaxkitchen` (an underscore, `syntax_kitchen`, was rejected: awkward in store listings and bundle ids). This is a different app id, so a device with the old build keeps that app side by side until it is uninstalled; local data and the login do not carry over (data lives on the server after sync).

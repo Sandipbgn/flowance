@@ -63,7 +63,7 @@ Plain `http://` only works in debug builds. Release builds must use an `https://
    fvm flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define=API_BASE_URL=https://api.yourdomain.com
    ```
    Without `key.properties` the build still works but is signed with the debug key and must not be published.
-4. Before publishing to the Play Store, change `applicationId` in `android/app/build.gradle.kts` from the `com.example.flowance` placeholder (changing it later installs as a different app).
+4. The application id is `com.syntaxkitchen.flowance` (Android and iOS). Android ids cannot contain hyphens, so Syntax Kitchen is written without one. Do not change it after publishing: a different id installs as a different app.
 
 ## Features that depend on the phone
 

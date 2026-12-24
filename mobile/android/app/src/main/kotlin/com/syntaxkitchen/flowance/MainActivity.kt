@@ -1,4 +1,4 @@
-package com.example.flowance
+package com.syntaxkitchen.flowance
 
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
