@@ -83,8 +83,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('wallet_transfer')));
     await t.pumpAndSettle();
     expect(find.text('route ${AppRoutes.addTransfer}'), findsOneWidget);
-    final r = AppRouter.onGenerateRoute(const RouteSettings(name: AppRoutes.addTransfer)) as MaterialPageRoute;
-    expect((r.builder(t.element(find.byType(Scaffold).first)) as AddTransactionScreen).startAsTransfer, isTrue);
+    final r = AppRouter.onGenerateRoute(const RouteSettings(name: AppRoutes.addTransfer)) as ModalBottomSheetRoute;
+    expect((((r.builder(t.element(find.byType(Scaffold).first)) as FractionallySizedBox).child as ClipRRect).child as AddTransactionScreen).startAsTransfer, isTrue);
     t.state<NavigatorState>(find.byType(Navigator)).pop();
     await t.pumpAndSettle();
   });

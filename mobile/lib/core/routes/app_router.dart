@@ -26,6 +26,7 @@ class AppRouter {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     final name = settings.name ?? '';
     final args = settings.arguments;
+    Route<dynamic> sheet(AddTransactionScreen w) => addSheetRoute<dynamic>(settings, w);
     Route<dynamic> page(Widget w) => MaterialPageRoute(builder: (_) => w, settings: settings);
 
     // Parameterised routes: /savings/<goalId> and /savings/<goalId>/edit
@@ -55,14 +56,14 @@ class AppRouter {
       case AppRoutes.expenses:
         return page(const ActivityScreen());
       case AppRoutes.addExpense:
-        return page(const AddTransactionScreen());
+        return sheet(const AddTransactionScreen());
       case AppRoutes.activity:
         // optional arguments: {category, type, from, to} open it pre-filtered
         return page(ActivityScreen.fromArgs(args));
       case AppRoutes.editExpense:
         // arguments: expense id (String) or {'expenseId': ...}
         final id = args is String ? args : (args is Map ? args['expenseId'] as String? : null);
-        return page(id == null ? const AddTransactionScreen() : AddTransactionScreen(expenseId: id));
+        return sheet(id == null ? const AddTransactionScreen() : AddTransactionScreen(expenseId: id));
       case AppRoutes.insights:
         return page(const InsightsScreen());
       case AppRoutes.profile:
@@ -79,16 +80,16 @@ class AppRouter {
         return page(const ActivityScreen());
       case AppRoutes.addIncome:
         // arguments: an income JSON map to edit; none = the new add form on its Income side
-        return page(args is Map<String, dynamic>
+        return sheet(args is Map<String, dynamic>
             ? AddTransactionScreen(income: true, incomeData: args)
             : const AddTransactionScreen(income: true));
       case AppRoutes.accounts:
         return page(const AccountsScreen());
       case AppRoutes.addTransfer:
-        return page(const AddTransactionScreen(startAsTransfer: true));
+        return sheet(const AddTransactionScreen(startAsTransfer: true));
       case AppRoutes.editTransfer:
         // arguments: a transfer JSON map to edit
-        return page(args is Map<String, dynamic> ? AddTransactionScreen(transferData: args) : const AddTransactionScreen());
+        return sheet(args is Map<String, dynamic> ? AddTransactionScreen(transferData: args) : const AddTransactionScreen());
       case AppRoutes.manageCatalog:
         return page(const ManageCatalogScreen());
       case AppRoutes.notifications:

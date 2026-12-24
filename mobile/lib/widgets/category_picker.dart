@@ -62,19 +62,19 @@ class CategoryGrid extends StatelessWidget {
   const CategoryGrid({super.key, required this.quick, required this.selected, required this.onSelect, required this.onMore});
 
   @override
-  Widget build(BuildContext context) => GridView.count(
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => GridView.count(
         crossAxisCount: 3,
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         physics: const NeverScrollableScrollPhysics(),
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
-        childAspectRatio: (MediaQuery.sizeOf(context).width - 48) / 3 / _tileHeight(context),
+        childAspectRatio: (box.maxWidth - 16) / 3 / _tileHeight(context), // own width, not the screen's: the grid also lives in a width-capped sheet
         children: [
           for (final c in quick) CatTile(name: c, selected: c == selected, onTap: () => onSelect(c)),
           CatTile(name: 'More', icon: Icons.apps_rounded, color: AppTheme.indigo, selected: false, onTap: onMore),
         ],
-      );
+      ));
 }
 
 class CatTile extends StatelessWidget {

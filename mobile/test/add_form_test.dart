@@ -235,6 +235,8 @@ void main() {
     testWidgets('More opens the full account list', (t) async {
       final many = [acc('c', 'Cash', type: AccountType.cash), for (var i = 0; i < 6; i++) acc('a$i', 'Wallet $i')];
       await pump(t, accounts: many);
+      await t.drag(find.byType(ListView).first, const Offset(0, -300)); // the fixed header leaves less room for the form
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('account_chip')));
       await t.pumpAndSettle();
       await t.enterText(find.widgetWithText(TextField, 'Search accounts'), 'Wallet 5');

@@ -19,6 +19,7 @@ import '../../widgets/account_widgets.dart';
 import '../../widgets/attachment_strip.dart';
 import '../../widgets/category_picker.dart';
 import '../../widgets/date_sheet.dart';
+import '../../widgets/responsive_frame.dart';
 import '../../widgets/ui.dart';
 import 'add_form_logic.dart';
 
@@ -583,6 +584,146 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     ]);
   }
 
+  /// Fixed top area of the sheet: drag handle, one compact row (close | mode switch | "N added"), then the amount on the gradient strip.
+  Widget _header(String symbol) {
+    const amountStyleSize = 46.0;
+    return _clampScale(GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // Swiping the header down closes the sheet through the same unsaved-changes guard as every other dismiss path.
+      onVerticalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) > 700) _close();
+      },
+      child: GradientHeader(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+        child: Column(children: [
+          Container(key: const ValueKey('sheet_handle'), width: 40, height: 5, decoration: BoxDecoration(color: Colors.white.withOpacity(0.5), borderRadius: BorderRadius.circular(3))),
+          const SizedBox(height: 8),
+          // Three-part bar: equal side slots keep the mode switch exactly centred, whatever is on the sides.
+          Row(children: [
+            SizedBox(width: _kBarSide, child: Align(alignment: Alignment.centerLeft, child: _GlassButton(icon: Icons.close, label: 'Close', onTap: _close))),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  child: _editing
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
+                          child: Row(children: [
+                            _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
+                            _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
+                            _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
+                          ]),
+                        ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: _kBarSide,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _added > 0
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
+                        child: FittedBox(fit: BoxFit.scaleDown, child: Text('$_added added', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+                      )
+                    : null,
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          Text(_transfer ? 'Transfer amount' : (_income ? 'Income amount' : 'Expense amount'), style: const TextStyle(color: Colors.white, fontSize: 13.5)),
+          // One big tappable amount: tapping it opens the system decimal keyboard (never opened automatically).
+          Center(child: IntrinsicWidth(child: ConstrainedBox(constraints: const BoxConstraints(minWidth: 110), child: TextField(
+            key: const ValueKey('amount_field'),
+            controller: _amountCtl,
+            focusNode: _amountFocus,
+            onChanged: (_) => setState(() {}),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            inputFormatters: const [AmountFormatter()],
+            textAlign: TextAlign.center,
+            cursorColor: Colors.white,
+            style: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(vertical: 4),
+              hintText: '0',
+              hintStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white54),
+              prefixText: symbol,
+              prefixStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
+            ),
+          )))),
+          ListenableBuilder(
+            listenable: _amountFocus,
+            builder: (_, __) => Text(_amountFocus.hasFocus || _amount != '0' ? '' : 'Tap the amount to type it', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+          ),
+        ]),
+      ),
+    ));
+  }
+
+  /// The same blocks in the same order for every mode: Category (or From/To) -> Date -> Account -> Note -> Photos.
+  Widget _form(PreferencesService prefs) {
+    final label = Theme.of(context).textTheme.titleSmall;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            layoutBuilder: (cur, prev) => Stack(alignment: Alignment.topCenter, children: [...prev, if (cur != null) cur]),
+            child: Column(
+              key: ValueKey(_transfer),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: _transfer
+                  ? [Text('From and to', style: label), const SizedBox(height: 8), _transferAccounts(context, prefs)]
+                  : [
+                      Text('Category', style: label),
+                      const SizedBox(height: 8),
+                      CategoryGrid(quick: quickItems(_cats, const [], _category), selected: _category, onSelect: (c) => setState(() => _category = c), onMore: _moreCategories),
+                    ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Date', style: label),
+          const SizedBox(height: 8),
+          _dateRow(prefs),
+          if (_date.isBefore(_today()))
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('New entries keep this date until you change it.', style: Theme.of(context).textTheme.bodySmall)),
+          if (!_transfer) ...[
+            const SizedBox(height: 16),
+            _accountSection(),
+          ],
+          const SizedBox(height: 16),
+          Text('Note', style: label),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _note,
+            maxLength: 200,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(hintText: _transfer ? 'e.g. Cash to bank' : (_income ? 'e.g. December salary' : 'e.g. Lunch with team'), counterText: ''),
+          ),
+          if (!_transfer) ...[
+            const SizedBox(height: 16),
+            AttachmentField(controller: _att),
+          ],
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<PreferencesService>();
@@ -590,180 +731,74 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final canSave = _canSave;
     final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final symbol = prefs.formatMoney(0).replaceAll(RegExp(r'[0-9.,]'), '');
-    const amountStyleSize = 46.0;
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _close();
       },
       child: Scaffold(
-      body: Column(children: [
-        Expanded(
-          // The header scrolls with the form: with the system keyboard up nothing fixed can overflow, and Save stays reachable.
-          child: ListView(
-            padding: EdgeInsets.zero,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              _clampScale(
-                GradientHeader(
-                  padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 16),
-                  child: Column(children: [
-                    // Three-part bar: equal side slots keep the mode switch exactly centred, whatever is on the sides.
-                    Row(children: [
-                      SizedBox(width: _kBarSide, child: Align(alignment: Alignment.centerLeft, child: _GlassButton(icon: Icons.chevron_left, label: 'Close', onTap: _close))),
-                      Expanded(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 300),
-                            child: _editing
-                                ? FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                                  )
-                                : Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
-                                    child: Row(children: [
-                                      _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
-                                      _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
-                                      _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
-                                    ]),
-                                  ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: _kBarSide,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: _added > 0
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
-                                  child: FittedBox(fit: BoxFit.scaleDown, child: Text('$_added added', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ]),
-                    const SizedBox(height: 12),
-                    Text(_transfer ? 'Transfer amount' : (_income ? 'Income amount' : 'Expense amount'), style: const TextStyle(color: Colors.white, fontSize: 13.5)),
-                    // One big tappable amount: tapping it opens the system decimal keyboard (never opened automatically).
-                    Center(child: IntrinsicWidth(child: ConstrainedBox(constraints: const BoxConstraints(minWidth: 110), child: TextField(
-                      key: const ValueKey('amount_field'),
-                      controller: _amountCtl,
-                      focusNode: _amountFocus,
-                      onChanged: (_) => setState(() {}),
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      textInputAction: TextInputAction.done,
-                      inputFormatters: const [AmountFormatter()],
-                      textAlign: TextAlign.center,
-                      cursorColor: Colors.white,
-                      style: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                        hintText: '0',
-                        hintStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white54),
-                        prefixText: symbol,
-                        prefixStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
-                      ),
-                    )))),
-                    ListenableBuilder(
-                      listenable: _amountFocus,
-                      builder: (_, __) => Text(_amountFocus.hasFocus || _amount != '0' ? '' : 'Tap the amount to type it', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
-                    ),
-                  ]),
-                ),
+        body: LayoutBuilder(builder: (context, box) {
+          // Short space (landscape, small phone with the keyboard up): the header scrolls with the form so the Save bar always fits.
+          final tight = box.maxHeight < 480;
+          return Column(children: [
+            if (!tight) _header(symbol),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [if (tight) _header(symbol), _form(prefs)],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (_transfer) ...[
-                    _transferAccounts(context, prefs),
-                    const SizedBox(height: 16),
-                  ] else ...[
-                    Text('Category', style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 8),
-                    CategoryGrid(
-                      quick: quickItems(_cats, const [], _category),
-                      selected: _category,
-                      onSelect: (c) => setState(() => _category = c),
-                      onMore: _moreCategories,
-                    ),
-                    const SizedBox(height: 16),
+            ),
+            _clampScale(Container(
+              padding: EdgeInsets.fromLTRB(12, 10, 12, 10 + (typing ? 0 : MediaQuery.of(context).padding.bottom)),
+              decoration: BoxDecoration(
+                color: AppTheme.card(context),
+                boxShadow: dark ? null : const [BoxShadow(color: Color(0x1414162B), blurRadius: 14, offset: Offset(0, -3))],
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  if (!_editing) ...[
+                    Expanded(child: OutlinedButton(onPressed: canSave ? _continue : null, child: const Text('Continue'))),
+                    const SizedBox(width: 10),
                   ],
-                  Text('Date', style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  _dateRow(prefs),
-                  if (_date.isBefore(_today()))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('New entries keep this date until you change it.', style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                  if (!_transfer) ...[
-                    const SizedBox(height: 16),
-                    _accountSection(),
-                  ],
-                  const SizedBox(height: 16),
-                  Text('Note', style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _note,
-                    maxLength: 200,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: _transfer ? 'e.g. Cash to bank' : (_income ? 'e.g. December salary' : 'e.g. Lunch with team'),
-                      counterText: '',
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: canSave ? _save : null,
+                      child: _saving
+                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                          : Text(_editing ? 'Save changes' : 'Save'),
                     ),
                   ),
-                  if (!_transfer) ...[
-                    const SizedBox(height: 16),
-                    AttachmentField(controller: _att),
-                  ],
-                  const SizedBox(height: 8),
                 ]),
-              ),
-            ],
-          ),
-        ),
-        _clampScale(Container(
-          padding: EdgeInsets.fromLTRB(12, 10, 12, 10 + (typing ? 0 : MediaQuery.of(context).padding.bottom)),
-          decoration: BoxDecoration(
-            color: AppTheme.card(context),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            boxShadow: dark ? null : const [BoxShadow(color: Color(0x1414162B), blurRadius: 14, offset: Offset(0, -3))],
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              if (!_editing) ...[
-                Expanded(child: OutlinedButton(onPressed: canSave ? _continue : null, child: const Text('Continue'))),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: canSave ? _save : null,
-                  child: _saving
-                      ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                      : Text(_editing ? 'Save changes' : 'Save'),
-                ),
-              ),
-            ]),
-            if (!_editing && !typing) ...[
-              const SizedBox(height: 6),
-              Text('Continue saves this one and keeps the date for the next.', style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
-            ],
-          ]),
-        )),
-      ]),
+                if (!_editing && !typing) ...[
+                  const SizedBox(height: 6),
+                  Text('Continue saves this one and keeps the date for the next.', style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
+                ],
+              ]),
+            )),
+          ]);
+        }),
       ),
     );
   }
 }
+
+/// The add/edit form as a modal bottom sheet over the current screen (about 94% tall, 100% while the keyboard is up,
+/// centred and capped at the app width on tablets / unfolded foldables). Dragging is off on the route itself because a
+/// route-level drag would bypass the unsaved-changes guard; the header handles the swipe-down instead.
+Route<T> addSheetRoute<T>(RouteSettings settings, AddTransactionScreen screen) => ModalBottomSheetRoute<T>(
+      settings: settings,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      barrierLabel: 'Close',
+      constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+      builder: (context) => FractionallySizedBox(
+        heightFactor: MediaQuery.viewInsetsOf(context).bottom > 0 ? 1 : 0.94,
+        child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(28)), child: screen),
+      ),
+    );
 
 /// Width of the left and right slots of the top bar (equal, so the middle is truly centred).
 const _kBarSide = 72.0;

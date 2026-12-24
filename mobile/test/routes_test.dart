@@ -13,9 +13,9 @@ void main() {
     })));
 
     Widget build(String name, [Object? args]) {
-      final route = AppRouter.onGenerateRoute(RouteSettings(name: name, arguments: args))
-          as MaterialPageRoute;
-      return route.builder(ctx);
+      final route = AppRouter.onGenerateRoute(RouteSettings(name: name, arguments: args));
+      if (route is ModalBottomSheetRoute) return ((route.builder(ctx) as FractionallySizedBox).child as ClipRRect).child!; // add form sheet
+      return (route as MaterialPageRoute).builder(ctx);
     }
 
     final names = <String>[
