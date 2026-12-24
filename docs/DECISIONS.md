@@ -20,7 +20,7 @@ Revisit when: per-account currencies are needed.
 
 ### D2. Currency
 - A. Per-transaction currency with FX rates. Needs a rate source, historical rates, conversion everywhere. Large, error-prone.
-- B. **Chosen: one display currency per user, chosen from a built-in list (code, symbol, decimals, name), no conversion.** Already stored as `preferences.currency`; server validates against the list; app formats with the symbol/decimals; changing it opens a sheet: relabel only, or convert at a user-typed rate with preview and 24 h undo (see decisions/phase4-currency.md).
+- B. **Chosen: one display currency per user, chosen from a built-in list (code, symbol, decimals, name), no conversion.** Already stored as `preferences.currency`; server validates against the list; app formats with the symbol/decimals; changing it opens a sheet: relabel only, or convert at a user-typed rate with preview and 24 h undo (see decisions/phase4-currency.md). Amended 2026-12-24: the convert sheet *suggests* a live rate fetched from a public key-less source (D8 exception); no rates are stored with the data.
 - C. Free-text currency symbol. No validation, inconsistent formats.
 Why B: delivers "custom currency" with no external dependency. Revisit when: users track foreign-currency accounts.
 
@@ -61,6 +61,7 @@ Need: a retried request (flaky network, double tap, later the offline outbox) mu
 
 ### D8. Mobile transport/storage hardening
 - Certificate pinning: needs a stable domain/cert; none exists yet → deferred (documented), HTTPS-only in release is enforced instead.
+- Public rate fetch (exception to "only talks to our API"): `SecureHttp.getPublicJson` may GET public JSON from an allow-list of two exchange-rate hosts only, https always, no auth/cookies, no redirects, 8 s, 512 KB; sends nothing but two currency codes (phase4-currency.md).
 - Root/jailbreak detection: easily bypassed, annoys legit users → not done.
 - Screen privacy (hide content in app switcher, block screenshots when app lock is on) → done.
 

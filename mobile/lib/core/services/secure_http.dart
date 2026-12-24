@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../constants/api_constants.dart';
@@ -65,5 +66,38 @@ class SecureHttp {
       throw ApiException(res.statusCode, 'Unexpected redirect refused');
     }
     return res;
+  }
+
+  /// The only hosts [getPublicJson] may contact (public exchange-rate data, see decisions/phase4-currency.md).
+  static const publicHosts = {'open.er-api.com', 'cdn.jsdelivr.net'};
+  static const publicMaxBytes = 512 * 1024;
+
+  /// GET of public, non-personal JSON from an allow-listed host. https only (also in debug), no Authorization, no cookies,
+  /// no custom headers, no redirects, 8 s timeout for the whole download, body capped at [publicMaxBytes], JSON only.
+  /// Throws [ApiException] (status 0 = not an HTTP failure). Never logs; error messages carry no URL or body.
+  Future<Object?> getPublicJson(Uri uri) async {
+    if (uri.scheme != 'https' || !publicHosts.contains(uri.host) || uri.userInfo.isNotEmpty || (uri.hasPort && uri.port != 443)) {
+      throw ApiException(0, 'Public request refused');
+    }
+    final req = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers['Accept'] = 'application/json';
+    return Future(() async {
+      final res = await _client.send(req);
+      if (res.statusCode >= 300 && res.statusCode < 400) throw ApiException(res.statusCode, 'Unexpected redirect refused');
+      if (res.statusCode != 200) throw ApiException(res.statusCode, 'Request failed');
+      if (!(res.headers['content-type'] ?? '').toLowerCase().contains('json')) throw ApiException(0, 'Not JSON');
+      if ((res.contentLength ?? 0) > publicMaxBytes) throw ApiException(0, 'Response too large');
+      final bytes = <int>[];
+      await for (final chunk in res.stream) {
+        bytes.addAll(chunk);
+        if (bytes.length > publicMaxBytes) throw ApiException(0, 'Response too large');
+      }
+      try {
+        return jsonDecode(utf8.decode(bytes));
+      } on FormatException {
+        throw ApiException(0, 'Not JSON');
+      }
+    }).timeout(const Duration(seconds: 8));
   }
 }

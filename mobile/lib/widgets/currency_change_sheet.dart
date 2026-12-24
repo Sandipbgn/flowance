@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite/sqflite.dart';
 import '../core/constants/app_theme.dart';
@@ -10,6 +11,7 @@ import '../core/repositories/account_repository.dart';
 import '../core/repositories/expense_repository.dart';
 import '../core/repositories/income_repository.dart';
 import '../core/repositories/transfer_repository.dart';
+import '../core/services/exchange_rate_service.dart';
 import '../core/services/export_service.dart';
 import '../core/services/preferences_service.dart';
 import '../core/sync/sync_engine.dart';
@@ -62,6 +64,7 @@ Future<void> changeCurrencyFlow(BuildContext context) async {
       to: code,
       db: db,
       prefs: prefs,
+      rates: ExchangeRateService(),
       beforeConvert: () => engine.syncNow().timeout(const Duration(seconds: 15)),
       onBackup: () => exportTransactions(
           context.read<ExpenseRepository>(), context.read<IncomeRepository>(), context.read<TransferRepository>(), context.read<AccountRepository>()),
@@ -133,7 +136,10 @@ class CurrencyChangeSheet extends StatefulWidget {
   final Future<void> Function()? beforeConvert;
   final Future<void> Function()? onBackup;
   final VoidCallback? onChanged;
-  const CurrencyChangeSheet({super.key, required this.from, required this.to, required this.db, required this.prefs, this.beforeConvert, this.onBackup, this.onChanged});
+
+  /// Live rate source for the Convert option; null = manual entry only.
+  final ExchangeRateService? rates;
+  const CurrencyChangeSheet({super.key, required this.from, required this.to, required this.db, required this.prefs, this.beforeConvert, this.onBackup, this.onChanged, this.rates});
 
   @override
   State<CurrencyChangeSheet> createState() => _CurrencyChangeSheetState();
@@ -145,6 +151,10 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
   double _progress = 0;
   String? _error;
   PreviewData? _data;
+  ExchangeRate? _live;
+  bool _loadingRate = false, _rateFailed = false, _askedRate = false;
+  int _rateReq = 0; // a newer request (or dispose) makes older answers ignored
+  String? _autoText; // the text we put in the field from the live rate, to tell it from the user's own
 
   @override
   void initState() {
@@ -167,6 +177,7 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
 
   @override
   void dispose() {
+    _rateReq++;
     _rateCtl.dispose();
     super.dispose();
   }
@@ -197,6 +208,63 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
   }
 
   String _fmt(double v, Currency c) => formatCurrency(v, c);
+
+  /// Live rate in the direction the field is showing.
+  double? get _liveDir => _live == null ? null : (_swapped ? 1 / _live!.value : _live!.value);
+
+  static String _plain(double v) {
+    final t = v.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
+    return t.endsWith('.') ? t.substring(0, t.length - 1) : t;
+  }
+
+  Future<void> _loadRate() async {
+    final svc = widget.rates;
+    if (svc == null) return;
+    final id = ++_rateReq;
+    setState(() {
+      _loadingRate = true;
+      _rateFailed = false;
+    });
+    ExchangeRate? r;
+    try {
+      r = await svc.fetch(widget.from, widget.to);
+    } catch (_) {}
+    if (!mounted || id != _rateReq) return;
+    setState(() {
+      _loadingRate = false;
+      _live = r;
+      _rateFailed = r == null;
+    });
+    // Auto-fill only an empty field or one we filled ourselves; the user's own number is never overwritten.
+    if (r != null && (_rateCtl.text.trim().isEmpty || _rateCtl.text == _autoText)) _useLive();
+  }
+
+  void _useLive() {
+    final v = _liveDir;
+    if (v == null) return;
+    final t = _plain(v);
+    if (t.isEmpty || t == '0') return;
+    setState(() {
+      _autoText = t;
+      _rateCtl.text = t;
+      _error = null;
+    });
+  }
+
+  void _swap() {
+    final wasAuto = _rateCtl.text == _autoText;
+    setState(() => _swapped = !_swapped);
+    if (wasAuto) _useLive();
+  }
+
+  /// Warning (never a block) when the typed from→to rate is far from the live one.
+  String? get _farWarning {
+    final r = _rate.$1, l = _live;
+    if (r == null || l == null) return null;
+    final off = (r.num.toDouble() / r.den.toDouble() / l.value - 1).abs();
+    if (!off.isFinite || off <= 0.10) return null;
+    return "This is ${(off * 100).round()}% away from ${l.stale ? 'the last known' : "today's"} rate. Check it?";
+  }
 
   Future<void> _relabel() async {
     setState(() => _busy = true);
@@ -321,7 +389,13 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
         selected: _convert,
         title: 'Convert my existing amounts',
         body: 'Multiplies every amount you saved by an exchange rate you enter. You can undo it for 24 hours.',
-        onTap: () => setState(() => _convert = true),
+        onTap: () {
+          setState(() => _convert = true);
+          if (!_askedRate) {
+            _askedRate = true;
+            _loadRate();
+          }
+        },
         extra: !_convert ? null : _rateBlock(t, rate, rateErr, p, c),
       ),
       const SizedBox(height: 4),
@@ -359,10 +433,17 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
               onChanged: (_) => setState(() => _error = null),
             ),
           ),
-          IconButton(tooltip: 'Swap direction', icon: const Icon(Icons.swap_horiz), onPressed: _busy ? null : () => setState(() => _swapped = !_swapped)),
+          IconButton(tooltip: 'Swap direction', icon: const Icon(Icons.swap_horiz), onPressed: _busy ? null : _swap),
         ]),
         const SizedBox(height: 4),
-        Text("Use today's rate from your bank or a currency site.", style: t.bodySmall),
+        if (widget.rates != null && (_loadingRate || _live != null || _rateFailed))
+          _rateCard(t)
+        else
+          Text("Use today's rate from your bank or a currency site.", style: t.bodySmall),
+        if (_farWarning != null) ...[
+          const SizedBox(height: 6),
+          Text(_farWarning!, style: const TextStyle(color: AppTheme.warningColor, fontWeight: FontWeight.w600)),
+        ],
         if (p != null && c != null) ...[
           const SizedBox(height: 12),
           for (final s in p.samples)
@@ -378,6 +459,56 @@ class _CurrencyChangeSheetState extends State<CurrencyChangeSheet> {
             const Text('Some amounts would pass 1,000,000,000 after converting. Check the rate.', style: TextStyle(color: AppTheme.errorColor, fontWeight: FontWeight.w600)),
         ],
       ]),
+    );
+  }
+
+  Widget _rateCard(TextTheme t) {
+    final l = _live;
+    final a = _swapped ? widget.to : widget.from, b = _swapped ? widget.from : widget.to;
+    final own = l != null && _rateCtl.text.trim().isNotEmpty && _rateCtl.text != _autoText;
+    final differs = l != null && _rateCtl.text != _autoText;
+    final d = l == null ? null : DateFormat('d MMM').format(l.asOf);
+    final String head, sub;
+    if (_loadingRate) {
+      head = "Getting today's rate…";
+      sub = 'You can type a rate meanwhile.';
+    } else if (l == null) {
+      head = 'Could not get a live rate';
+      sub = 'Type one, or try again.';
+    } else {
+      head = '1 $a = ${_plain(_liveDir!)} $b';
+      sub = l.stale ? 'Last known rate from $d' : "Today's rate · from ${l.source} · updated $d";
+    }
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          decoration: BoxDecoration(color: AppTheme.indigo.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              if (_loadingRate)
+                const Padding(padding: EdgeInsets.only(right: 10), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
+              Expanded(child: Text(head, style: const TextStyle(fontWeight: FontWeight.w700))),
+              if (widget.rates != null)
+                Semantics(
+                  button: true,
+                  label: 'Refresh rate',
+                  child: IconButton(
+                      tooltip: 'Refresh rate',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.refresh),
+                      onPressed: _busy || _loadingRate ? null : _loadRate),
+                ),
+            ]),
+            Padding(padding: const EdgeInsets.only(right: 8), child: Text(sub, style: t.bodySmall)),
+            if (own) Padding(padding: const EdgeInsets.only(top: 2, right: 8), child: Text('You entered your own rate', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w600))),
+            if (differs && !_loadingRate) TextButton(onPressed: _busy ? null : _useLive, child: const Text('Use this rate')),
+            if (l != null && l.source == 'Exchange Rate API')
+              Padding(padding: const EdgeInsets.only(right: 8), child: Text('Rates by Exchange Rate API (exchangerate-api.com)', style: t.bodySmall?.copyWith(fontSize: 11))),
+          ]),
+      ),
     );
   }
 

@@ -5,6 +5,8 @@ import 'package:flowance/core/local/entity_specs.dart';
 import 'package:flowance/core/local/local_store.dart';
 import 'package:flowance/core/services/api_client.dart';
 import 'package:flowance/core/services/auth_service.dart';
+import 'package:flowance/core/services/exchange_rate_service.dart';
+import 'package:flowance/core/services/secure_http.dart';
 import 'package:flowance/core/services/finance_api.dart';
 import 'package:flowance/core/services/preferences_service.dart';
 import 'package:flowance/widgets/currency_change_sheet.dart';
@@ -12,6 +14,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _Rates extends ExchangeRateService {
+  _Rates(this.answers) : super(http: SecureHttp(baseUrl: 'https://api.test'));
+  final List<ExchangeRate?> answers; // consumed one per fetch; the last one repeats
+  int calls = 0;
+  @override
+  Future<ExchangeRate?> fetch(String from, String to) async => answers[calls++ < answers.length ? calls - 1 : answers.length - 1];
+}
+
+final _fresh = ExchangeRate(0.00747, DateTime(2026, 12, 24), 'Exchange Rate API');
 
 class _Api extends FinanceApi {
   _Api() : super(ApiClient(AuthService()));
@@ -35,7 +47,7 @@ void main() {
   }
 
   Future<void> open(WidgetTester t,
-      {bool dark = false, double scale = 1, Future<void> Function()? before, Size size = const Size(390, 800)}) async {
+      {bool dark = false, double scale = 1, Future<void> Function()? before, Size size = const Size(390, 800), ExchangeRateService? rates}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -52,7 +64,7 @@ void main() {
                 useSafeArea: true,
                 enableDrag: false,
                 builder: (_) => CurrencyChangeSheet(
-                    from: 'NPR', to: 'USD', db: db, prefs: prefs, beforeConvert: before, onBackup: () async => backups++),
+                    from: 'NPR', to: 'USD', db: db, prefs: prefs, beforeConvert: before, onBackup: () async => backups++, rates: rates),
               ),
               child: const Text('open'),
             ),
@@ -179,6 +191,85 @@ void main() {
     expect(result!.converted!.changed, 3);
     expect(await t.runAsync(() => amount('expenses', 'amount')), 12.0);
   });
+
+  String field(WidgetTester t) => t.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  testWidgets('live: auto-fills the field, shows the rate card and attribution', (t) async {
+    await open(t, rates: _Rates([_fresh]));
+    await pickConvert(t);
+    await real(t, 50);
+    await t.pumpAndSettle();
+    expect(field(t), '0.00747');
+    expect(find.text('1 NPR = 0.00747 USD'), findsOneWidget);
+    expect(find.textContaining("Today's rate · from Exchange Rate API · updated 24 Dec"), findsOneWidget);
+    expect(find.textContaining('Rates by Exchange Rate API'), findsOneWidget);
+    expect(find.textContaining('Lunch: Rs 1,200'), findsOneWidget); // preview already works
+    expect(find.textContaining('away from'), findsNothing);
+    // swap keeps the auto-filled value consistent
+    await t.tap(find.byTooltip('Swap direction'));
+    await t.pumpAndSettle();
+    expect(field(t), '133.868809');
+    expect(find.text('1 USD = 133.868809 NPR'), findsOneWidget);
+  });
+
+  testWidgets('live: refresh re-fetches; own rate beats live and gets the 10% warning; Use this rate restores', (t) async {
+    final r = _Rates([_fresh, ExchangeRate(0.008, DateTime(2026, 12, 24), 'Exchange Rate API')]);
+    await open(t, rates: r);
+    await pickConvert(t);
+    await real(t, 50);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Refresh rate'));
+    await real(t, 50);
+    await t.pumpAndSettle();
+    expect(r.calls, 2);
+    expect(field(t), '0.008');
+    await typeRate(t, '0.01');
+    expect(find.text('You entered your own rate'), findsOneWidget);
+    expect(find.text("This is 25% away from today's rate. Check it?"), findsOneWidget);
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Review conversion')).onPressed, isNotNull); // warn, not block
+    await t.tap(find.byTooltip('Refresh rate')); // refresh must not overwrite the typed value
+    await real(t, 50);
+    await t.pumpAndSettle();
+    expect(field(t), '0.01');
+    await t.tap(find.text('Use this rate'));
+    await t.pumpAndSettle();
+    expect(field(t), '0.008');
+    expect(find.text('You entered your own rate'), findsNothing);
+    expect(find.textContaining('away from'), findsNothing);
+  });
+
+  testWidgets('live: offline shows the last known rate; nothing at all invites typing', (t) async {
+    await open(t, rates: _Rates([ExchangeRate(0.0074, DateTime(2026, 12, 12), 'Exchange Rate API', stale: true)]));
+    await pickConvert(t);
+    await real(t, 50);
+    await t.pumpAndSettle();
+    expect(find.text('Last known rate from 12 Dec'), findsOneWidget);
+    expect(field(t), '0.0074');
+  });
+
+  testWidgets('live: failure keeps manual entry working', (t) async {
+    await open(t, rates: _Rates([null]));
+    await pickConvert(t);
+    await real(t, 50);
+    await t.pumpAndSettle();
+    expect(find.text('Could not get a live rate'), findsOneWidget);
+    expect(field(t), '');
+    await typeRate(t, '0.0075');
+    expect(find.textContaining('Lunch: Rs 1,200'), findsOneWidget);
+    expect(find.textContaining('away from'), findsNothing);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets('live card at 1.5x on 320px does not overflow (${dark ? 'dark' : 'light'})', (t) async {
+      await open(t, dark: dark, scale: 1.5, size: const Size(320, 640), rates: _Rates([_fresh]));
+      await pickConvert(t);
+      await real(t, 50);
+      await t.pumpAndSettle();
+      await typeRate(t, '0.02');
+      expect(find.textContaining('away from'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   for (final dark in [false, true]) {
     testWidgets('1.5x text on a small phone does not overflow (${dark ? 'dark' : 'light'})', (t) async {
