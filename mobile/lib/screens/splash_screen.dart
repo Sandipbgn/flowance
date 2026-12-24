@@ -83,20 +83,25 @@ class _SplashScreenState extends State<SplashScreen>
             opacity: _fadeAnimation,
             child: SlideTransition(
               position: _slideAnimation,
-              child: const Column(
+              child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('Flowance',
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(26),
+                    child: Image.asset('assets/images/logo.png', width: 104, height: 104, semanticLabel: 'Flowance logo'),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text('Flowance',
                       style: TextStyle(
                           color: Colors.white,
                           fontSize: 40,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.5)),
-                  SizedBox(height: 8),
-                  Text('Know where every rupee went.',
+                  const SizedBox(height: 8),
+                  const Text('Know where every rupee went.',
                       style: TextStyle(color: Colors.white70, fontSize: 15)),
-                  SizedBox(height: 48),
-                  SizedBox(
+                  const SizedBox(height: 48),
+                  const SizedBox(
                     width: 24,
                     height: 24,
                     child: CircularProgressIndicator(
