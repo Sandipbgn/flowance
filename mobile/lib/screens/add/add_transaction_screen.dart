@@ -637,7 +637,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                     const SizedBox(height: 12),
                     Text(_transfer ? 'Transfer amount' : (_income ? 'Income amount' : 'Expense amount'), style: const TextStyle(color: Colors.white, fontSize: 13.5)),
                     // One big tappable amount: tapping it opens the system decimal keyboard (never opened automatically).
-                    TextField(
+                    Center(child: IntrinsicWidth(child: ConstrainedBox(constraints: const BoxConstraints(minWidth: 110), child: TextField(
                       key: const ValueKey('amount_field'),
                       controller: _amountCtl,
                       focusNode: _amountFocus,
@@ -660,7 +660,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                         prefixText: symbol,
                         prefixStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
                       ),
-                    ),
+                    )))),
                     ListenableBuilder(
                       listenable: _amountFocus,
                       builder: (_, __) => Text(_amountFocus.hasFocus || _amount != '0' ? '' : 'Tap the amount to type it', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
@@ -711,8 +711,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                   ),
                   if (!_transfer) ...[
                     const SizedBox(height: 16),
-                    Text('Photos', style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(height: 8),
                     AttachmentField(controller: _att),
                   ],
                   const SizedBox(height: 8),

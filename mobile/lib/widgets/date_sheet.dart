@@ -88,7 +88,7 @@ class _DateSheetState extends State<DateSheet> {
 
   Widget _shortcut(String label, DateTime d, Key key) {
     final on = dayOnly(widget.initial) == d;
-    return ChoiceChip(key: key, label: Text(label), selected: on, onSelected: (_) => _pick(d));
+    return ChoiceChip(key: key, label: Text(label), selected: on, selectedColor: AppTheme.indigo, labelStyle: TextStyle(color: on ? Colors.white : null, fontWeight: FontWeight.w600), checkmarkColor: Colors.white, onSelected: (_) => _pick(d));
   }
 
   Widget _grid(BuildContext context) {
@@ -137,6 +137,8 @@ class _DateSheetState extends State<DateSheet> {
             key: ValueKey('month_$m'),
             label: SizedBox(width: 44, child: Text(_short(m), textAlign: TextAlign.center)),
             selected: m == _m,
+            selectedColor: AppTheme.indigo,
+            labelStyle: TextStyle(color: m == _m ? Colors.white : null),
             onSelected: m > maxM ? null : (_) => setState(() {
                   _m = m;
                   _jump = false;
