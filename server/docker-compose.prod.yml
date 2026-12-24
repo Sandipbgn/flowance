@@ -56,6 +56,8 @@ services:
       DB_SYNC: ${DB_SYNC:-false}
       # Attachment (bill photo) bytes; the only writable path of this container. Back up together with the DB.
       UPLOAD_DIR: /data/uploads
+      # Number of reverse-proxy hops in front (client IP for rate limits comes from X-Forwarded-For). 0 = none (direct), 1 = one proxy such as Caddy.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     volumes:
       - flowance_uploads:/data/uploads
     # The image HEALTHCHECK (GET /health) applies here.
