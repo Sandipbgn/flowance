@@ -263,6 +263,8 @@ void main() {
       await t.pumpAndSettle();
       Future<void> open(String label, String route) async {
         await t.scrollUntilVisible(find.text(label), 200, scrollable: find.byType(Scrollable).first);
+        await t.drag(find.byType(Scrollable).first, const Offset(0, 150)); // clear of the pinned header
+        await t.pumpAndSettle();
         await t.tap(find.text(label));
         await t.pumpAndSettle();
         expect(find.text('route $route'), findsOneWidget, reason: label);
