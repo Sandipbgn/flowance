@@ -177,7 +177,7 @@ class _SignedInDevicesScreenState extends State<SignedInDevicesScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(deviceLabel('${s['userAgent'] ?? ''}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
             Text(lastUsedLabel(last?.toLocal(), DateTime.now()), style: theme.textTheme.bodySmall),
-            if (ip.isNotEmpty) Text('IP $ip', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+            if (ip.isNotEmpty) Text('IP ${ip.replaceFirst('::ffff:', '')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
             if (current)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
