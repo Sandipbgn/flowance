@@ -120,3 +120,5 @@ playwright/.cache/
 *.db
 *.sqlite
 *.sqlite3
+# Attachment uploads (dev default UPLOAD_DIR)
+uploads/

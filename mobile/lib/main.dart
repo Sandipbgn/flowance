@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
+import 'core/local/local_attachment_repository.dart';
 import 'app.dart';
 import 'core/services/auth_service.dart';
 import 'core/repositories/unified_expense_repository.dart';
@@ -82,6 +83,7 @@ void main() async {
         Provider(create: (_) => syncService),
         Provider<SyncEngine>(create: (_) => syncService.engine),
         Provider<IncomeRepository>(create: (_) => LocalIncomeRepository()),
+        Provider<LocalAttachmentRepository>(create: (_) => LocalAttachmentRepository()),
         Provider<TransferRepository>(create: (_) => LocalTransferRepository()),
         Provider<AccountRepository>(create: (_) => LocalAccountRepository()),
         Provider<CategoryRepository>(create: (_) => LocalCategoryRepository()),

@@ -19,7 +19,7 @@ List<String> usageOrder(List<String> history) {
   return keys;
 }
 
-/// At most [max] names for the compact grid: most used first, then the default order.
+/// At most [max] names for the compact grid: [history] ranks first (pass empty to keep exactly the given order), then the rest in order.
 /// A [selected] name outside the cut replaces the last tile so the choice is always visible.
 List<String> quickItems(List<String> all, List<String> history, String? selected, {int max = 7}) {
   final ranked = usageOrder(history).where(all.contains).toList();
@@ -34,11 +34,10 @@ List<String> quickItems(List<String> all, List<String> history, String? selected
 List<String> recentItems(List<String> all, List<String> history, {int max = 5}) =>
     history.where(all.contains).toSet().take(max).toList();
 
-/// A-Z (case-insensitive) names containing [query] (case-insensitive).
-List<String> filterSorted(List<String> all, String query) {
+/// Names containing [query] (case-insensitive), in the order given (the user's own order).
+List<String> filterNames(List<String> all, String query) {
   final q = query.trim().toLowerCase();
-  return all.where((n) => n.toLowerCase().contains(q)).toList()
-    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return all.where((n) => n.toLowerCase().contains(q)).toList();
 }
 
 /// Error text for a new name, or null when fine.
@@ -129,6 +128,7 @@ Future<String?> showPickSheet(
   required String noun,
   required Future<String?> Function(String name) onCreate,
   bool icons = true,
+  VoidCallback? onManage,
 }) =>
     showModalBottomSheet<String>(
       context: context,
@@ -136,7 +136,7 @@ Future<String?> showPickSheet(
       useSafeArea: true,
       showDragHandle: true,
       backgroundColor: AppTheme.card(context),
-      builder: (_) => _PickSheet(title: title, items: items, recent: recent, selected: selected, noun: noun, onCreate: onCreate, icons: icons),
+      builder: (_) => _PickSheet(title: title, items: items, recent: recent, selected: selected, noun: noun, onCreate: onCreate, icons: icons, onManage: onManage),
     );
 
 class _PickSheet extends StatefulWidget {
@@ -145,7 +145,8 @@ class _PickSheet extends StatefulWidget {
   final String? selected;
   final Future<String?> Function(String) onCreate;
   final bool icons;
-  const _PickSheet({required this.title, required this.items, required this.recent, required this.selected, required this.noun, required this.onCreate, required this.icons});
+  final VoidCallback? onManage;
+  const _PickSheet({required this.title, required this.items, required this.recent, required this.selected, required this.noun, required this.onCreate, required this.icons, this.onManage});
 
   @override
   State<_PickSheet> createState() => _PickSheetState();
@@ -205,7 +206,7 @@ class _PickSheetState extends State<_PickSheet> {
   @override
   Widget build(BuildContext context) {
     final query = _q.text.trim();
-    final hits = filterSorted(widget.items, query);
+    final hits = filterNames(widget.items, query);
     final showRecent = query.isEmpty && widget.recent.isNotEmpty;
     final exact = widget.items.any((e) => e.toLowerCase() == query.toLowerCase());
     return Padding(
@@ -218,7 +219,19 @@ class _PickSheetState extends State<_PickSheet> {
         builder: (context, scroll) => Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Align(alignment: Alignment.centerLeft, child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge)),
+            child: Row(children: [
+              Expanded(child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge)),
+              if (widget.onManage != null)
+                TextButton.icon(
+                  key: const ValueKey('manage_categories'),
+                  icon: const Icon(Icons.tune, size: 18),
+                  label: const Text('Manage categories'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    widget.onManage!();
+                  },
+                ),
+            ]),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -246,7 +259,7 @@ class _PickSheetState extends State<_PickSheet> {
               padding: const EdgeInsets.only(bottom: 16),
               children: [
                 if (showRecent) ...[_head('Recent'), for (final n in widget.recent) _row(n)],
-                if (hits.isNotEmpty) ...[_head(query.isEmpty ? 'All' : 'Results'), for (final n in hits) _row(n)],
+                if (hits.isNotEmpty) ...[_head(query.isEmpty ? 'All, in your order' : 'Results'), for (final n in hits) _row(n)],
                 if (hits.isEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),

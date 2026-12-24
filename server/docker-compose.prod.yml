@@ -54,6 +54,10 @@ services:
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-false}
       # Schema sync is off by default in production; set DB_SYNC=true in .env for the one deploy that changes the schema.
       DB_SYNC: ${DB_SYNC:-false}
+      # Attachment (bill photo) bytes; the only writable path of this container. Back up together with the DB.
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - flowance_uploads:/data/uploads
     # The image HEALTHCHECK (GET /health) applies here.
     depends_on:
       db:
@@ -61,3 +65,4 @@ services:
 
 volumes:
   flowance_pg:
+  flowance_uploads:

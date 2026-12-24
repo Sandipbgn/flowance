@@ -5,11 +5,14 @@ import { DataSource, EntityManager, MoreThan, QueryFailedError } from 'typeorm';
 import { AccountsService } from '../accounts/accounts.service';
 import { SyncAccountDto, UpdateAccountDto } from '../accounts/dto/account.dto';
 import { Account } from '../accounts/entities/account.entity';
+import { AttachmentsService } from '../attachments/attachments.service';
+import { CreateAttachmentDto } from '../attachments/dto/attachment.dto';
+import { Attachment } from '../attachments/entities/attachment.entity';
 import { CreateBudgetDto, UpdateBudgetDto } from '../budgets/dto/budget.dto';
 import { Budget } from '../budgets/entities/budget.entity';
 import { BudgetsService } from '../budgets/budgets.service';
 import { CatalogService } from '../catalog/catalog.service';
-import { CreateCategoryDto, CreatePaymentMethodDto } from '../catalog/dto/catalog.dto';
+import { CreateCategoryDto, CreatePaymentMethodDto, UpdateCategoryDto } from '../catalog/dto/catalog.dto';
 import { Category } from '../catalog/entities/category.entity';
 import { PaymentMethod } from '../catalog/entities/payment-method.entity';
 import { CreateExpenseDto, UpdateExpenseDto } from '../expenses/dto/expense.dto';
@@ -31,7 +34,7 @@ import { ENTITY_NAMES, SyncEntity, TARGETS } from './sync.entities-map';
 type Cls = new () => object;
 type Handler = {
   Create: Cls;
-  Update?: Cls; // none = immutable (categories, payment methods): an upsert of an existing row changes nothing
+  Update?: Cls; // none = immutable (payment methods): an upsert of an existing row changes nothing
   create(userId: string, dto: any): Promise<any>;
   update?(userId: string, id: string, dto: any): Promise<any>;
   remove(userId: string, id: string): Promise<void>;
@@ -152,6 +155,7 @@ export class SyncService {
     const transfers = new TransfersService(m.getRepository(Transfer), accounts);
     const budgets = new BudgetsService(m.getRepository(Budget), m.getRepository(Expense), catalog);
     const goals = new GoalsService(m.getRepository(SavingGoal));
+    const attachments = new AttachmentsService(m.getRepository(Attachment));
     return {
       expense: { Create: CreateExpenseDto, Update: UpdateExpenseDto, create: (u, d) => expenses.create(u, d), update: (u, i, d) => expenses.update(u, i, d), remove: (u, i) => expenses.remove(u, i) },
       income: { Create: CreateIncomeDto, Update: UpdateIncomeDto, create: (u, d) => income.create(u, d), update: (u, i, d) => income.update(u, i, d), remove: (u, i) => income.remove(u, i) },
@@ -159,8 +163,10 @@ export class SyncService {
       account: { Create: SyncAccountDto, Update: UpdateAccountDto, create: (u, d) => accounts.create(u, d), update: (u, i, d) => accounts.update(u, i, d), remove: (u, i) => accounts.remove(u, i) },
       budget: { Create: CreateBudgetDto, Update: UpdateBudgetDto, create: (u, d) => budgets.create(u, d), update: (u, i, d) => budgets.update(u, i, d), remove: (u, i) => budgets.remove(u, i) },
       goal: { Create: CreateGoalDto, Update: UpdateGoalDto, create: (u, d) => goals.create(u, d), update: (u, i, d) => goals.update(u, i, d), remove: (u, i) => goals.remove(u, i) },
-      category: { Create: CreateCategoryDto, create: (u, d) => catalog.createCategory(u, d), remove: (u, i) => catalog.deleteCategory(u, i) },
+      category: { Create: CreateCategoryDto, Update: UpdateCategoryDto, create: (u, d) => catalog.createCategory(u, d), update: (u, i, d) => catalog.updateCategory(u, i, d), remove: (u, i) => catalog.deleteCategory(u, i) },
       paymentMethod: { Create: CreatePaymentMethodDto, create: (u, d) => catalog.createMethod(u, d), remove: (u, i) => catalog.deleteMethod(u, i) },
+      // Immutable like categories: an upsert of an existing id changes nothing. Bytes travel through POST /attachments/:id.
+      attachment: { Create: CreateAttachmentDto, create: (u, d) => attachments.create(u, d), remove: (u, i) => attachments.remove(u, i) },
     };
   }
 

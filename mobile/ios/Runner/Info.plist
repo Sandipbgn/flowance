@@ -55,5 +55,9 @@
 	<string>Flowance connects to your Flowance server on the local network.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Flowance uses Face ID to unlock the app when you turn on app lock.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Flowance uses the camera only when you tap "Take photo" to attach a bill to a transaction.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Flowance reads a photo only when you pick one to attach to a transaction.</string>
 </dict>
 </plist>

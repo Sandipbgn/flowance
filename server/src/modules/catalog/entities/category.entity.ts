@@ -10,6 +10,8 @@ export class Category {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column() name: string;
   @Column({ type: 'varchar' }) type: CategoryType;
+  /** User-chosen position within the type (1..n); 0 = never ordered (ties fall back to name). */
+  @Column({ type: 'int', default: 0 }) sortOrder: number;
   @Column({ type: 'uuid', nullable: true }) userId: string | null;
   @ManyToOne(() => User, { onDelete: 'CASCADE', nullable: true })
   @JoinColumn({ name: 'userId' })

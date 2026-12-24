@@ -54,7 +54,19 @@ if (prod && (!process.env.DB_PASSWORD || process.env.DB_PASSWORD === 'postgres')
   console.warn('[config] DB_PASSWORD is missing or the default "postgres" in production. Set a strong one.');
 }
 
+/** Where attachment bytes live. Production needs an explicit absolute path (a mounted volume); dev/test default to ./uploads. */
+function uploadDir(): string {
+  const v = process.env.UPLOAD_DIR?.trim();
+  if (!v) {
+    if (prod) throw new Error('UPLOAD_DIR must be set in production (absolute path of a writable volume)');
+    return process.env.NODE_ENV === 'test' ? require('path').join(require('os').tmpdir(), `flowance-uploads-${process.pid}`) : './uploads';
+  }
+  if (v.includes('\0') || (prod && !require('path').isAbsolute(v))) throw new Error('UPLOAD_DIR must be an absolute path without NUL bytes');
+  return v;
+}
+
 export const environment = {
+  uploadDir: uploadDir(),
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS, prod),
   jwtIssuer: 'flowance',
   jwtAudience: 'flowance-api',

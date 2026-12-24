@@ -21,10 +21,17 @@ const SYNC_DDL = [
      "targetAmount" numeric(12,2) NOT NULL, "currentAmount" numeric(12,2) NOT NULL DEFAULT 0, "targetDate" date NOT NULL,
      description text, "iconName" varchar(50), "userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
      rev bigint NOT NULL DEFAULT 0, "createdAt" timestamp NOT NULL DEFAULT now(), "updatedAt" timestamp NOT NULL DEFAULT now())`,
-  ...[...SYNCED_TABLES, 'saving_goals'].flatMap((t) => [
+  // Phase 4 attachments: metadata only, the bytes live under UPLOAD_DIR.
+  `CREATE TABLE IF NOT EXISTS attachments (id uuid PRIMARY KEY, "ownerType" varchar(16) NOT NULL, "ownerId" uuid NOT NULL,
+     mime varchar(24) NOT NULL, size int NOT NULL, sha256 char(64) NOT NULL, uploaded boolean NOT NULL DEFAULT false,
+     "storedName" uuid NOT NULL, "userId" uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     rev bigint NOT NULL DEFAULT 0, "createdAt" timestamp NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS ix_attachments_owner ON attachments ("userId", "ownerId")`,
+  ...[...SYNCED_TABLES, 'saving_goals', 'attachments'].flatMap((t) => [
     `ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS rev bigint NOT NULL DEFAULT 0`,
     `CREATE INDEX IF NOT EXISTS ix_${t}_user_rev ON ${t} ("userId", rev)`,
   ]),
+  `ALTER TABLE categories ADD COLUMN IF NOT EXISTS "sortOrder" integer NOT NULL DEFAULT 0`,
   `CREATE INDEX IF NOT EXISTS ix_sync_tombstones_user_rev ON sync_tombstones ("userId", rev)`,
   `CREATE INDEX IF NOT EXISTS ix_sync_ops_created ON sync_ops ("createdAt")`,
 ];
@@ -54,6 +61,8 @@ export const SCHEMA_STATEMENTS = [
   check('budgets', 'ck_budgets_period', '"endDate" >= "startDate"'),
   check('accounts', 'ck_accounts_opening_nonneg', '"openingBalance" >= 0'),
   check('saving_goals', 'ck_goals_target_pos', '"targetAmount" > 0'),
+  check('attachments', 'ck_attachments_size', 'size BETWEEN 1 AND 5242880'),
+  check('attachments', 'ck_attachments_owner_type', `"ownerType" IN ('expense','income')`),
   check('saving_goals', 'ck_goals_current_nonneg', '"currentAmount" >= 0'),
 ];
 

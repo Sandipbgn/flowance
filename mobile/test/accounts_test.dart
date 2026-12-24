@@ -1,3 +1,4 @@
+import 'package:flowance/core/local/local_attachment_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -28,6 +29,7 @@ Widget host(FakeAccounts accounts, FakeTransfers transfers) => MultiProvider(
         Provider<AccountRepository>.value(value: accounts),
         Provider<CategoryRepository>.value(value: FakeCategories()),
         Provider<PaymentMethodRepository>.value(value: FakePayments()),
+        Provider<LocalAttachmentRepository>.value(value: FakeAttachmentRepo()),
         ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
       ],
       child: const MaterialApp(home: AddTransactionScreen()),
@@ -41,8 +43,9 @@ void main() {
     test('default account: last used, else the only one, else none', () {
       expect(defaultAccount([a, b], '2')?.id, '2');
       expect(defaultAccount([a], null)?.id, '1');
-      expect(defaultAccount([a, b], null), isNull);
-      expect(defaultAccount([a, b], '9'), isNull);
+      expect(defaultAccount([a, b], null)?.id, '1'); // Cash is the fallback
+      expect(defaultAccount([b, acc('4', 'eSewa')], null), isNull);
+      expect(defaultAccount([a, b], '9')?.id, '1');
       expect(defaultAccount([a, old], '3')?.id, '1'); // archived last-used is ignored, one active left
       expect(defaultAccount(const [], null), isNull);
     });
@@ -111,7 +114,7 @@ void main() {
       await t.tap(find.text('Transfer'));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('transfer_prompt')), findsOneWidget);
-      await t.tap(find.text('5'));
+      await t.enterText(find.byKey(const ValueKey('amount_field')), '5');
       await t.pump();
       expect(t.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Save')).onPressed, isNull);
     });
@@ -126,9 +129,7 @@ void main() {
       await t.pump();
       await t.tap(find.byKey(const ValueKey('transfer_swap'))); // back: From = Cash (100)
       await t.pump();
-      for (final k in ['5', '0', '0']) {
-        await t.tap(find.text(k).first);
-      }
+      await t.enterText(find.byKey(const ValueKey('amount_field')), '500');
       await t.pump();
       expect(find.byKey(const ValueKey('transfer_warn')), findsOneWidget);
       final save = find.widgetWithText(ElevatedButton, 'Save');

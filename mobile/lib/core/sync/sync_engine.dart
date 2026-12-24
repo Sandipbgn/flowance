@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
@@ -7,7 +8,9 @@ import 'package:sqflite/sqflite.dart';
 import '../json_safe.dart';
 import '../local/db_provider.dart';
 import '../local/entity_specs.dart';
+import '../local/local_attachment_repository.dart';
 import '../services/secure_http.dart' show ApiException;
+import 'attachment_transport.dart';
 import 'connectivity.dart';
 import 'outbox.dart';
 import 'transport.dart';
@@ -18,12 +21,15 @@ enum SyncState { idle, syncing, offline, paused }
 class SyncStatus {
   final SyncState state;
   final int pending, failed;
+
+  /// Photos waiting to be uploaded (their bytes are on this phone only).
+  final int pendingUploads;
   final DateTime? lastSyncedAt;
 
   /// False until the first complete pull (or after resetRequired): local data is not complete yet.
   final bool initialSyncDone;
   const SyncStatus(
-      {this.state = SyncState.idle, this.pending = 0, this.failed = 0, this.lastSyncedAt, this.initialSyncDone = false});
+      {this.state = SyncState.idle, this.pending = 0, this.failed = 0, this.pendingUploads = 0, this.lastSyncedAt, this.initialSyncDone = false});
 
   /// True while the first full pull is running: show the one-time "Setting up your data" screen.
   bool get initialSyncing => !initialSyncDone && state == SyncState.syncing;
@@ -34,10 +40,11 @@ class SyncStatus {
       other.state == state &&
       other.pending == pending &&
       other.failed == failed &&
+      other.pendingUploads == pendingUploads &&
       other.lastSyncedAt == lastSyncedAt &&
       other.initialSyncDone == initialSyncDone;
   @override
-  int get hashCode => Object.hash(state, pending, failed, lastSyncedAt, initialSyncDone);
+  int get hashCode => Object.hash(state, pending, failed, pendingUploads, lastSyncedAt, initialSyncDone);
 }
 
 /// Exponential backoff with jitter (±25 %), honouring `Retry-After` when it is longer.
@@ -93,6 +100,10 @@ class SyncEngine with WidgetsBindingObserver {
     this.observeLifecycle = true,
     Random? random,
   }) : _random = random ?? Random();
+
+  /// Photo bytes go through the same transport object when it can carry them (ApiSyncTransport and the test fake do).
+  AttachmentTransport? get blobs => transport is AttachmentTransport ? transport as AttachmentTransport : null;
+  late final LocalAttachmentRepository attachments = LocalAttachmentRepository(provider: db);
 
   int _gen = 0;
   Future<void>? _running;
@@ -226,6 +237,7 @@ class SyncEngine with WidgetsBindingObserver {
     try {
       await _push(gen);
       await _pull(gen);
+      await _sweepAndUpload(gen);
       _failures = 0;
       _backoffUntil = null;
       _lastSyncedAt = DateTime.now();
@@ -314,7 +326,7 @@ class SyncEngine with WidgetsBindingObserver {
               0;
           if (others == 0) {
             final row = spec.fromData(op.entityId, record);
-            if (row != null) await t.insert(spec.table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+            if (row != null) await _put(t, spec, row);
           }
         }
       case 'rejected':
@@ -352,8 +364,10 @@ class SyncEngine with WidgetsBindingObserver {
           _check(gen);
           // Keep rows that still have queued ops (an unpushed create exists nowhere else).
           for (final s in allSpecs) {
+            // Photos not uploaded yet exist only on this phone: keep them too.
             await t.delete(s.table,
-                where: 'id NOT IN (SELECT entityId FROM outbox WHERE entity = ?)', whereArgs: [s.entity]);
+                where: 'id NOT IN (SELECT entityId FROM outbox WHERE entity = ?)${s.table == 'attachments' ? " AND uploadState != 'pending'" : ''}',
+                whereArgs: [s.entity]);
           }
           await _setState(t, 'cursor', '0');
           await _setState(t, 'initialSyncDone', '0');
@@ -403,7 +417,42 @@ class SyncEngine with WidgetsBindingObserver {
     final data = jObj(c['data']);
     if (data == null) return;
     final row = spec.fromData(id, data);
-    if (row != null) await t.insert(spec.table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+    if (row != null) await _put(t, spec, row);
+  }
+
+  /// Insert-or-replace, except attachments: a row we already have keeps its local file/upload state (metadata is immutable).
+  Future<void> _put(Transaction t, EntitySpec spec, Map<String, Object?> row) async {
+    if (spec.table == 'attachments' &&
+        (await t.query('attachments', columns: ['id'], where: 'id = ?', whereArgs: [row['id']])).isNotEmpty) {
+      return;
+    }
+    await t.insert(spec.table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // ---- attachments: cleanup + binary upload queue ----
+
+  /// After push and pull: drop orphans, then upload the photos whose metadata the server already has. Network
+  /// trouble rethrows (the run backs off); a permanent refusal parks that photo as `failed` (badge with Retry).
+  Future<void> _sweepAndUpload(int gen) async {
+    final blobs = this.blobs;
+    try {
+      await attachments.sweep();
+    } catch (_) {} // housekeeping must never fail a sync
+    if (blobs == null) return;
+    for (final a in await attachments.uploadable()) {
+      _check(gen);
+      try {
+        await blobs.upload(a.id, await attachments.bytesOf(a), a.sha256);
+        await attachments.setUploadState(a.id, 'uploaded');
+      } on ApiException catch (e) {
+        if (e.status == 401 || e.status == 429 || e.status >= 500 || e.status == 408 || e.status == 0) rethrow;
+        await attachments.setUploadState(a.id, 'failed'); // 404 (not on the server), 409, 413, 415, 422
+      } on FileSystemException {
+        await attachments.setUploadState(a.id, 'failed'); // the bytes vanished from this phone
+      }
+      dataVersion.value++;
+      await _refresh(gen: gen);
+    }
   }
 
   // ---- failed-op API (Settings → Sync → Needs attention) ----
@@ -467,12 +516,14 @@ class SyncEngine with WidgetsBindingObserver {
     try {
       final d = await db.database;
       final pending = await Outbox.count(d, 'pending'), failed = await Outbox.count(d, 'failed');
+      final uploads = await LocalAttachmentRepository.pendingUploads(d);
       final st = {for (final r in await d.query('sync_state')) r['key'] as String: r['value'] as String?};
       if (gen != null && !_alive(gen)) return;
       status.value = SyncStatus(
         state: state ?? status.value.state,
         pending: pending,
         failed: failed,
+        pendingUploads: uploads,
         lastSyncedAt: _lastSyncedAt ?? DateTime.tryParse(st['lastSyncedAt'] ?? ''),
         initialSyncDone: st['initialSyncDone'] == '1',
       );

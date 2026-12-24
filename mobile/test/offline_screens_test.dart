@@ -1,3 +1,4 @@
+import 'package:flowance/core/local/local_attachment_repository.dart';
 import 'dart:async';
 import 'package:flowance/core/local/db_provider.dart';
 import 'package:flowance/core/repositories/account_repository.dart';
@@ -64,6 +65,7 @@ Widget _app(Widget home, {SyncEngine? engine, FakeIncomes? incomes, FakeAccounts
       Provider<AccountRepository>.value(value: accounts ?? FakeAccounts()),
       Provider<CategoryRepository>.value(value: FakeCategories()),
       Provider<PaymentMethodRepository>.value(value: FakePayments()),
+      Provider<LocalAttachmentRepository>.value(value: FakeAttachmentRepo()),
       Provider<BudgetRepository>.value(value: _EmptyBudgets()),
       ChangeNotifierProvider(create: (_) => AuthService()),
       ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
@@ -152,7 +154,7 @@ void main() {
       final incomes = FakeIncomes();
       await t.pumpWidget(_app(const AddTransactionScreen(income: true), incomes: incomes));
       await t.pumpAndSettle();
-      await t.tap(find.text('5').first);
+      await t.enterText(find.byKey(const ValueKey('amount_field')), '5');
       await t.pump();
       await t.tap(find.widgetWithText(ElevatedButton, 'Save'));
       await t.pumpAndSettle();
@@ -164,7 +166,7 @@ void main() {
       final incomes = _SlowIncomes();
       await t.pumpWidget(_app(const AddTransactionScreen(income: true), incomes: incomes));
       await t.pumpAndSettle();
-      await t.tap(find.text('5').first);
+      await t.enterText(find.byKey(const ValueKey('amount_field')), '5');
       await t.pump();
       final save = find.byType(ElevatedButton);
       await t.tap(save);

@@ -63,6 +63,8 @@ String opTitle(OutboxOp op, {required String Function(num) money, required Strin
       return named('category');
     case 'paymentMethod':
       return named('payment method');
+    case 'attachment':
+      return label('photo');
     case 'budget':
       if (op.op == 'delete' || p == null) return label('budget');
       final m = p['month'] is int ? DateFormat('MMM').format(DateTime(2000, p['month'] as int)) : '';
@@ -180,6 +182,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     const SizedBox(height: 8),
                     Text(last == null ? 'Last synced: never' : 'Last synced: ${DateFormat('d MMM, HH:mm').format(last.toLocal())}', style: t.bodySmall),
                     Text(s.pending == 0 ? 'Nothing waiting to be sent' : '${s.pending} change${s.pending == 1 ? '' : 's'} waiting to be sent', style: t.bodySmall),
+                    if (s.pendingUploads > 0)
+                      Text('${s.pendingUploads} photo${s.pendingUploads == 1 ? '' : 's'} waiting to upload', key: const ValueKey('pending_uploads'), style: t.bodySmall),
                     if (s.state == SyncState.offline)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),

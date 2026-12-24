@@ -64,11 +64,14 @@ Account? accountById(List<Account> all, String? id) {
   return null;
 }
 
-/// Account preselected on Expense/Income: the last used one if still active, else the only one, else none.
+/// Account preselected on Expense/Income: the last used one if still active, else Cash, else the only one, else none.
 Account? defaultAccount(List<Account> all, String? lastUsedId) {
   final active = activeAccounts(all);
   final last = accountById(active, lastUsedId);
   if (last != null) return last;
+  for (final a in active) {
+    if (a.type == AccountType.cash || a.name.trim().toLowerCase() == 'cash') return a;
+  }
   return active.length == 1 ? active.first : null;
 }
 

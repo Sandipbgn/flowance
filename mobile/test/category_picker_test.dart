@@ -1,3 +1,4 @@
+import 'package:flowance/core/local/local_attachment_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -36,9 +37,12 @@ void main() {
     test('recent is distinct, newest first, existing only', () {
       expect(recentItems(all, ['c', 'zz', 'a', 'c', 'b'], max: 2), ['c', 'a']);
     });
-    test('filter is case-insensitive and A-Z', () {
-      expect(filterSorted(['Beta', 'alpha', 'Gamma', 'ALPHABET'], 'ALP'), ['alpha', 'ALPHABET']);
-      expect(filterSorted(['b', 'A'], ''), ['A', 'b']);
+    test('filter is case-insensitive and keeps the given (user) order', () {
+      expect(filterNames(['Beta', 'alpha', 'Gamma', 'ALPHABET'], 'ALP'), ['alpha', 'ALPHABET']);
+      expect(filterNames(['b', 'A'], ''), ['b', 'A']);
+    });
+    test('without history the grid is exactly the user order', () {
+      expect(quickItems(['z', 'a', 'm'], const [], null, max: 2), ['z', 'a']);
     });
     test('new name validation', () {
       expect(validateNewName('  ', []), isNotNull);
@@ -63,6 +67,7 @@ void main() {
         Provider<AccountRepository>.value(value: FakeAccounts()),
         Provider<CategoryRepository>.value(value: cats),
         Provider<PaymentMethodRepository>.value(value: FakePayments(['cash', 'card', 'bank', 'wallet', 'cheque'])),
+        Provider<LocalAttachmentRepository>.value(value: FakeAttachmentRepo()),
         ChangeNotifierProvider(create: (_) => PreferencesService(FinanceApi(ApiClient(AuthService())))),
       ],
       child: MaterialApp(

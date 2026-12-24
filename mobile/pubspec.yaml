@@ -35,6 +35,9 @@ dependencies:
   flutter_local_notifications: ^17.2.4
   timezone: ^0.9.4
   connectivity_plus: 6.0.5
+  # Bill photos. Pinned: 1.1.2 is the last line that builds on Flutter 3.24 (7.x of the old plugin broke Gradle).
+  image_picker: 1.1.2
+  crypto: ^3.0.3 # sha256 of attachment bytes (already a transitive dependency)
 
 dev_dependencies:
   flutter_test:

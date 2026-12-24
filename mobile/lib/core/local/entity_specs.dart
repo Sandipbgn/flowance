@@ -160,8 +160,8 @@ final specGoal = EntitySpec(
 final specCategory = EntitySpec(
   'category',
   'categories',
-  (r) => {'name': r['name'], 'type': r['type']},
-  (id, d) => {'id': id, 'name': jStr(d['name']), 'type': jStr(d['type'], 'expense'), 'createdAt': _ts(d['createdAt'])},
+  (r) => {'name': r['name'], 'type': r['type'], 'sortOrder': r['sortOrder'] ?? 0},
+  (id, d) => {'id': id, 'name': jStr(d['name']), 'type': jStr(d['type'], 'expense'), 'sortOrder': jInt(d['sortOrder']), 'createdAt': _ts(d['createdAt'])},
 );
 
 final specPaymentMethod = EntitySpec(
@@ -169,6 +169,30 @@ final specPaymentMethod = EntitySpec(
   'payment_methods',
   (r) => {'name': r['name']},
   (id, d) => {'id': id, 'name': jStr(d['name']), 'createdAt': _ts(d['createdAt'])},
+);
+
+/// Attachment metadata (the bytes are separate). Immutable on the server. A row coming from the wire has no local
+/// file yet; the engine never overwrites an existing local row (see SyncEngine._put).
+final specAttachment = EntitySpec(
+  'attachment',
+  'attachments',
+  (r) => {'ownerType': r['ownerType'], 'ownerId': r['ownerId'], 'mime': r['mime'], 'size': r['size'], 'sha256': r['sha256']},
+  (id, d) {
+    final type = jStr(d['ownerType']), mime = jStr(d['mime']), sha = jStr(d['sha256']);
+    if ((type != 'expense' && type != 'income') || !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha) || !mime.startsWith('image/')) return null;
+    return {
+      'id': id,
+      'ownerType': type,
+      'ownerId': jStr(d['ownerId']),
+      'localPath': '',
+      'mime': mime,
+      'size': jInt(d['size']),
+      'sha256': sha,
+      'uploadState': 'uploaded',
+      'downloaded': 0,
+      'createdAt': _ts(d['createdAt']),
+    };
+  },
 );
 
 final allSpecs = <EntitySpec>[
@@ -180,6 +204,7 @@ final allSpecs = <EntitySpec>[
   specTransfer,
   specBudget,
   specGoal,
+  specAttachment, // last: its owner (expense/income) arrives first
 ];
 
 final specsByEntity = {for (final s in allSpecs) s.entity: s};

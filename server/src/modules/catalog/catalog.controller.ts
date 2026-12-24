@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Request } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Request } from '@nestjs/common';
 import { Idempotent } from '../../common/idempotency/idempotent.decorator';
 import { ApiTags } from '@nestjs/swagger';
 import { Protected } from '../../common/protected.decorator';
 import { CatalogService } from './catalog.service';
-import { CategoryQueryDto, CreateCategoryDto, CreatePaymentMethodDto } from './dto/catalog.dto';
+import { CategoryQueryDto, CreateCategoryDto, CreatePaymentMethodDto, UpdateCategoryDto } from './dto/catalog.dto';
 
 @ApiTags('Categories & payment methods')
 @Protected()
@@ -20,6 +20,11 @@ export class CatalogController {
   @Idempotent()
   createCategory(@Request() req, @Body() dto: CreateCategoryDto) {
     return this.catalog.createCategory(req.user.id, dto);
+  }
+
+  @Patch('categories/:id')
+  updateCategory(@Request() req, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCategoryDto) {
+    return this.catalog.updateCategory(req.user.id, id, dto);
   }
 
   @Delete('categories/:id')

@@ -1,20 +1,19 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
-import '../../core/json_safe.dart' show Json;
 import '../../core/repositories/catalog_repository.dart';
 import '../../core/repositories/expense_repository.dart';
 import '../../core/repositories/income_repository.dart';
+import '../../models/catalog_models.dart';
 import '../../widgets/reload_on_sync.dart';
 import '../../widgets/ui.dart';
 
-enum CatalogKind { expense, income, method }
+enum CatalogKind { expense, income }
 
 /// Lower-cased, trimmed, inner whitespace collapsed: how the server compares names.
 String normalizeName(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
-/// Live duplicate / validity check shared by the add sheet and tests.
+/// Live duplicate / validity check shared by the sheet and tests.
 String? validateCatalogName(String raw, Iterable<String> existing) {
   final n = normalizeName(raw);
   if (n.isEmpty) return null; // nothing typed yet: no error, button stays disabled
@@ -23,6 +22,15 @@ String? validateCatalogName(String raw, Iterable<String> existing) {
   return null;
 }
 
+/// Moves item [from] to slot [to] the way [ReorderableListView.onReorder] reports it (`to` counts the removed item).
+List<T> moveItem<T>(List<T> list, int from, int to) {
+  final out = List.of(list);
+  final item = out.removeAt(from);
+  out.insert(to > from ? to - 1 : to, item);
+  return out;
+}
+
+/// Reorder, add, rename and delete categories. Everything is written to the phone first (offline works) and syncs later.
 class ManageCatalogScreen extends StatefulWidget {
   const ManageCatalogScreen({super.key});
 
@@ -30,22 +38,11 @@ class ManageCatalogScreen extends StatefulWidget {
   State<ManageCatalogScreen> createState() => _ManageCatalogScreenState();
 }
 
-/// System defaults ship in the app (the add-transaction screen offers the same short lists).
-const _builtIn = {
-  CatalogKind.expense: ['food', 'transportation', 'utilities', 'entertainment', 'healthcare', 'personal', 'other'],
-  CatalogKind.income: ['salary', 'freelance', 'business', 'gift', 'interest', 'other'],
-  CatalogKind.method: ['cash', 'card', 'bank transfer', 'mobile wallet'],
-};
-
 class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOnSync {
-  final _search = TextEditingController();
-  final Map<CatalogKind, List<Json>> _items = {for (final k in CatalogKind.values) k: []};
-  Map<String, int> _catUse = {}; // expense category -> count (local expenses)
-  Map<String, int> _methodUse = {};
-  Map<String, int> _incomeUse = {};
+  final Map<CatalogKind, List<Category>> _items = {for (final k in CatalogKind.values) k: []};
+  final Map<CatalogKind, Map<String, int>> _use = {for (final k in CatalogKind.values) k: {}};
   CatalogKind _kind = CatalogKind.expense;
-  bool _loading = true;
-  bool _loaded = false;
+  bool _loading = true, _loaded = false;
   String? _error;
   final Set<String> _deleting = {};
 
@@ -53,12 +50,6 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
   void initState() {
     super.initState();
     _load();
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
   }
 
   @override
@@ -73,37 +64,24 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
       });
     }
     try {
-      final cats = context.read<CategoryRepository>(), pays = context.read<PaymentMethodRepository>();
+      final cats = context.read<CategoryRepository>();
       final expenses = context.read<ExpenseRepository>(), incomes = context.read<IncomeRepository>();
-      Json item(String id, String name, bool mine) => {'id': id, 'name': name, 'userId': mine ? 'me' : null};
-      List<Json> merged(CatalogKind k, Iterable<String> mine) {
-        final own = mine.map(normalizeName).toSet();
-        return [
-          for (final n in _builtIn[k]!) if (!own.contains(n)) item('builtin:$n', n, false),
-        ];
-      }
-
       final exp = await cats.getCategories(type: 'expense'), inc = await cats.getCategories(type: 'income');
-      final methods = await pays.getPaymentMethods();
-      final catUse = <String, int>{}, methodUse = <String, int>{}, incUse = <String, int>{};
+      final eUse = <String, int>{}, iUse = <String, int>{};
       try {
         for (final e in await expenses.getExpenses()) {
-          catUse.update(normalizeName(e.categoryKey), (v) => v + 1, ifAbsent: () => 1);
-          final m = e.paymentMethod;
-          if (m != null && m.isNotEmpty) methodUse.update(normalizeName(m), (v) => v + 1, ifAbsent: () => 1);
+          eUse.update(normalizeName(e.categoryKey), (v) => v + 1, ifAbsent: () => 1);
         }
         for (final i in await incomes.getIncomes()) {
-          incUse.update(normalizeName(i.category), (v) => v + 1, ifAbsent: () => 1);
+          iUse.update(normalizeName(i.category), (v) => v + 1, ifAbsent: () => 1);
         }
       } catch (_) {/* counts are a nicety */}
       if (!mounted) return;
       setState(() {
-        _items[CatalogKind.expense] = [...merged(CatalogKind.expense, exp.map((c) => c.name)), for (final c in exp) item(c.id, c.name, true)];
-        _items[CatalogKind.income] = [...merged(CatalogKind.income, inc.map((c) => c.name)), for (final c in inc) item(c.id, c.name, true)];
-        _items[CatalogKind.method] = [...merged(CatalogKind.method, methods.map((m) => m.name)), for (final m in methods) item(m.id, m.name, true)];
-        _catUse = catUse;
-        _methodUse = methodUse;
-        _incomeUse = incUse;
+        _items[CatalogKind.expense] = exp;
+        _items[CatalogKind.income] = inc;
+        _use[CatalogKind.expense] = eUse;
+        _use[CatalogKind.income] = iUse;
         _loading = false;
         _loaded = true;
       });
@@ -116,104 +94,119 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
     }
   }
 
-  void _toast(String m) => ScaffoldMessenger.of(context)
+  void _toast(String m, {SnackBarAction? action}) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(m)));
+    ..showSnackBar(SnackBar(content: Text(m), action: action));
 
-  String get _noun => _kind == CatalogKind.method ? 'payment method' : 'category';
+  List<Category> get _list => _items[_kind]!;
+  int _usage(Category c) => _use[_kind]![normalizeName(c.name)] ?? 0;
 
-  int? _usage(Json item) {
-    final n = normalizeName('${item['name']}');
-    return switch (_kind) {
-      CatalogKind.expense => _catUse[n] ?? 0,
-      CatalogKind.method => _methodUse[n] ?? 0,
-      CatalogKind.income => _incomeUse[n] ?? 0,
-    };
+  Future<void> _reorder(int from, int to) async {
+    final next = moveItem(_list, from, to);
+    final kind = _kind;
+    setState(() => _items[kind] = next);
+    try {
+      await context.read<CategoryRepository>().reorderCategories(kind.name, [for (final c in next) c.id]);
+    } catch (_) {
+      if (mounted) _toast('Could not save the new order. Try again.');
+      await _load(quiet: true);
+    }
   }
 
   /// Saved on the phone at once; if the server later refuses it (e.g. the name exists on another device)
   /// it shows up under Settings → Sync → Needs attention.
   Future<bool> _create(String name) async {
     try {
-      if (_kind == CatalogKind.method) {
-        await context.read<PaymentMethodRepository>().createPaymentMethod(name);
-      } else {
-        await context.read<CategoryRepository>().createCategory(name, _kind.name);
-      }
+      await context.read<CategoryRepository>().createCategory(name, _kind.name);
       if (!mounted) return true;
-      _toast('Added "${capitalize(name)}"');
+      _toast('Added "${capitalize(name)}" at the end of your list');
       await _load(quiet: true);
       return true;
     } catch (_) {
-      if (mounted) _toast('Could not add the $_noun. Try again.');
+      if (mounted) _toast('Could not add the category. Try again.');
     }
     return false;
   }
 
-  Future<void> _add() async {
-    final existing = (_items[_kind] ?? []).map((e) => '${e['name']}').toList();
+  Future<bool> _rename(Category c, String name) async {
+    try {
+      await context.read<CategoryRepository>().renameCategory(c.id, name);
+      if (!mounted) return true;
+      await _load(quiet: true);
+      return true;
+    } on CategoryInUseException {
+      if (mounted) _toast('Transactions or budgets use "${capitalize(c.name)}", so its name is locked.');
+    } on CategoryNameTakenException {
+      if (mounted) _toast('"${capitalize(name)}" already exists.');
+    } catch (_) {
+      if (mounted) _toast('Could not rename it. Try again.');
+    }
+    return false;
+  }
+
+  Future<void> _openSheet({Category? edit}) async {
+    final existing = [for (final c in _list) if (c.id != edit?.id) c.name];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _AddSheet(kind: _kind, existing: existing, onCreate: _create),
+      builder: (_) => _NameSheet(
+        kind: _kind,
+        existing: existing,
+        edit: edit,
+        used: edit == null ? 0 : _usage(edit),
+        onSave: (n) => edit == null ? _create(n) : _rename(edit, n),
+      ),
     );
   }
 
-  /// Confirm first. The delete is applied on the phone at once and sent when online; if the server refuses it
-  /// (e.g. still in use on another device) it appears under Needs attention.
-  Future<bool> _confirmDelete(Json item) async {
-    final id = '${item['id']}';
-    if (_deleting.contains(id)) return false;
-    final name = capitalize('${item['name']}');
-    final used = _usage(item);
+  /// Confirm first, then delete on the phone at once with an Undo. If the server refuses it, it appears under Needs attention.
+  Future<void> _confirmDelete(Category c) async {
+    if (_deleting.contains(c.id)) return;
+    final name = capitalize(c.name);
+    final used = _usage(c);
+    final builtIn = isDefaultCategory(c);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Delete "$name"?'),
+      builder: (d) => AlertDialog(
+        title: Text(builtIn ? 'Hide "$name"?' : 'Delete "$name"?'),
         content: Text(
-          _kind == CatalogKind.method
-              ? '${used != null && used > 0 ? 'It is used by $used transaction${used == 1 ? '' : 's'}. ' : ''}'
-                  'Those transactions keep "$name" as their payment method. You just will not be able to pick it for new ones.'
-              : '${used != null && used > 0 ? 'It is used by $used transaction${used == 1 ? '' : 's'}. ' : ''}'
-                  'Existing transactions keep the "$name" label and stay in your reports. You just will not be able to pick it for new ones.',
+          '${used > 0 ? 'It is used by $used transaction${used == 1 ? '' : 's'}. ' : ''}'
+          'Existing transactions keep the "$name" label and stay in your reports. You just will not be able to pick it for new ones.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep it')),
-          TextButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: Text('Delete', style: TextStyle(color: AppTheme.money(c, income: false))),
-          ),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep it')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: Text(builtIn ? 'Hide' : 'Delete', style: TextStyle(color: AppTheme.money(d, income: false)))),
         ],
       ),
     );
-    if (ok != true || !mounted) return false;
-    setState(() => _deleting.add(id));
+    if (ok != true || !mounted) return;
+    final kind = _kind, index = _list.indexWhere((x) => x.id == c.id);
+    setState(() => _deleting.add(c.id));
     try {
-      _kind == CatalogKind.method
-          ? await context.read<PaymentMethodRepository>().deletePaymentMethod(id)
-          : await context.read<CategoryRepository>().deleteCategory(id);
-      if (!mounted) return true;
-      setState(() => _items[_kind]!.removeWhere((e) => '${e['id']}' == id));
-      _toast('Deleted "$name"');
-      return true;
+      await context.read<CategoryRepository>().deleteCategory(c.id);
+      if (!mounted) return;
+      setState(() => _items[kind] = [for (final x in _items[kind]!) if (x.id != c.id) x]);
+      _toast('${builtIn ? 'Hid' : 'Deleted'} "$name"', action: SnackBarAction(label: 'Undo', onPressed: () => _undo(c, kind, index)));
     } catch (_) {
       if (mounted) _toast('Could not delete it. Try again.');
     } finally {
-      if (mounted) setState(() => _deleting.remove(id));
+      if (mounted) setState(() => _deleting.remove(c.id));
     }
-    return false;
   }
 
-  List<Json> get _visible {
-    final q = normalizeName(_search.text);
-    final list = <Json>[...(_items[_kind] ?? [])]
-      ..sort((a, b) {
-        // custom first (they are the ones you manage), then A-Z
-        final d = (a['userId'] == null ? 1 : 0) - (b['userId'] == null ? 1 : 0);
-        return d != 0 ? d : '${a['name']}'.compareTo('${b['name']}');
-      });
-    return q.isEmpty ? list : list.where((e) => normalizeName('${e['name']}').contains(q)).toList();
+  Future<void> _undo(Category c, CatalogKind kind, int index) async {
+    try {
+      final repo = context.read<CategoryRepository>();
+      final back = await repo.createCategory(c.name, kind.name);
+      final rows = await repo.getCategories(type: kind.name);
+      final ids = [for (final x in rows) if (x.id != back.id) x.id];
+      ids.insert(index.clamp(0, ids.length), back.id);
+      await repo.reorderCategories(kind.name, ids);
+      if (mounted) await _load(quiet: true);
+    } catch (_) {
+      if (mounted) _toast('Could not bring it back. Add it again from the + button.');
+    }
   }
 
   Widget _message(IconData icon, String title, String? body, {String? action, VoidCallback? onAction}) => ListView(
@@ -235,49 +228,51 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
         ],
       );
 
-  Widget _row(Json item) {
+  Widget _row(int index, Category c) {
     final t = Theme.of(context).textTheme;
-    final name = '${item['name']}';
-    final isDefault = item['userId'] == null;
-    final used = _usage(item);
-    final v = _kind == CatalogKind.method ? const CatVisual(Icons.account_balance_wallet_outlined, AppTheme.indigo) : catVisual(name);
+    final used = _usage(c);
+    final v = catVisual(c.name);
     final sub = [
-      isDefault ? 'Built in' : 'Yours',
-      if (used != null) used == 0 ? 'Unused' : '$used transaction${used == 1 ? '' : 's'}',
+      isDefaultCategory(c) ? 'Built in' : 'Yours',
+      used == 0 ? 'Unused' : '$used transaction${used == 1 ? '' : 's'}',
     ].join(' · ');
-    final tile = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Row(children: [
-        IconTile(icon: v.icon, color: v.color),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(capitalize(name), style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-            Text(sub, style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+    return Material(
+      key: ValueKey(c.id),
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _openSheet(edit: c),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Row(children: [
+            IconTile(icon: v.icon, color: v.color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(capitalize(c.name), style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(sub, style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+            IconButton(
+              tooltip: 'Delete ${capitalize(c.name)}',
+              icon: Icon(Icons.delete_outline, color: AppTheme.money(context, income: false)),
+              onPressed: () => _confirmDelete(c),
+            ),
+            ReorderableDragStartListener(
+              index: index,
+              child: Semantics(
+                label: 'Reorder ${capitalize(c.name)}',
+                child: Container(
+                  key: ValueKey('drag_${c.id}'),
+                  width: 44,
+                  height: 48,
+                  alignment: Alignment.center,
+                  child: Icon(Icons.drag_handle, color: AppTheme.sub(context)),
+                ),
+              ),
+            ),
           ]),
         ),
-        if (isDefault)
-          Tooltip(message: 'Built-in items cannot be deleted', child: Icon(Icons.lock_outline, size: 18, color: AppTheme.sub(context)))
-        else
-          IconButton(
-            tooltip: 'Delete ${capitalize(name)}',
-            icon: Icon(Icons.delete_outline, color: AppTheme.money(context, income: false)),
-            onPressed: () => _confirmDelete(item),
-          ),
-      ]),
-    );
-    if (isDefault) return tile;
-    return Dismissible(
-      key: ValueKey('${item['id']}'),
-      direction: DismissDirection.endToStart,
-      confirmDismiss: (_) => _confirmDelete(item),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 20),
-        color: AppTheme.money(context, income: false).withOpacity(0.15),
-        child: Icon(Icons.delete_outline, color: AppTheme.money(context, income: false)),
       ),
-      child: GestureDetector(onLongPress: () => _confirmDelete(item), child: tile),
     );
   }
 
@@ -288,35 +283,29 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null && !_loaded) {
       body = _message(Icons.error_outline, _error!, null, action: 'Retry', onAction: _load);
+    } else if (_list.isEmpty) {
+      body = _message(Icons.category_outlined, 'No categories yet', 'Add one and it shows up when you log a transaction.',
+          action: 'Add a category', onAction: _openSheet);
     } else {
-      final all = _items[_kind] ?? [];
-      final list = _visible;
-      if (all.isEmpty) {
-        body = _message(Icons.category_outlined, 'No ${_noun}s yet', 'Add one and it shows up when you log a transaction.',
-            action: 'Add a $_noun', onAction: _add);
-      } else if (list.isEmpty) {
-        body = _message(Icons.search_off, 'No match for "${_search.text.trim()}"', 'Check the spelling, or add it as a new $_noun.',
-            action: 'Add "${capitalize(_search.text.trim())}"', onAction: _add);
-      } else {
-        body = ListView.separated(
+      body = RefreshIndicator(
+        onRefresh: _load,
+        child: ReorderableListView.builder(
+          key: ValueKey('list_${_kind.name}'),
+          buildDefaultDragHandles: false,
           physics: const AlwaysScrollableScrollPhysics(),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-          itemCount: list.length,
-          separatorBuilder: (_, __) => Divider(height: 1, color: AppTheme.rule(context)),
-          itemBuilder: (_, i) => _row(list[i]),
-        );
-      }
-      body = RefreshIndicator(onRefresh: _load, child: body);
+          itemCount: _list.length,
+          onReorder: _reorder,
+          itemBuilder: (_, i) => _row(i, _list[i]),
+        ),
+      );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Categories & payment methods')),
-      floatingActionButton: _loaded
-          ? FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: Text('Add $_noun'))
-          : null,
+      appBar: AppBar(title: const Text('Categories')),
+      floatingActionButton: _loaded ? FloatingActionButton.extended(onPressed: _openSheet, icon: const Icon(Icons.add), label: const Text('Add category')) : null,
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: SizedBox(
             width: double.infinity,
             child: SegmentedButton<CatalogKind>(
@@ -324,30 +313,15 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
               segments: const [
                 ButtonSegment(value: CatalogKind.expense, label: Text('Expense')),
                 ButtonSegment(value: CatalogKind.income, label: Text('Income')),
-                ButtonSegment(value: CatalogKind.method, label: Text('Payment')),
               ],
               selected: {_kind},
-              onSelectionChanged: (s) => setState(() {
-                _kind = s.first;
-                _search.clear();
-              }),
+              onSelectionChanged: (s) => setState(() => _kind = s.first),
             ),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: TextField(inputFormatters: [LengthLimitingTextInputFormatter(100)],
-            controller: _search,
-            onChanged: (_) => setState(() {}),
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search ${_noun}s',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
-            ),
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+          child: Text('Drag the handles to set the order. The first ones show on the Add page.', style: Theme.of(context).textTheme.bodySmall),
         ),
         Expanded(child: body),
       ]),
@@ -355,18 +329,21 @@ class _ManageCatalogScreenState extends State<ManageCatalogScreen> with ReloadOn
   }
 }
 
-class _AddSheet extends StatefulWidget {
+/// Add (edit == null) or rename a category.
+class _NameSheet extends StatefulWidget {
   final CatalogKind kind;
   final List<String> existing;
-  final Future<bool> Function(String name) onCreate;
-  const _AddSheet({required this.kind, required this.existing, required this.onCreate});
+  final Category? edit;
+  final int used;
+  final Future<bool> Function(String name) onSave;
+  const _NameSheet({required this.kind, required this.existing, required this.edit, required this.used, required this.onSave});
 
   @override
-  State<_AddSheet> createState() => _AddSheetState();
+  State<_NameSheet> createState() => _NameSheetState();
 }
 
-class _AddSheetState extends State<_AddSheet> {
-  final _c = TextEditingController();
+class _NameSheetState extends State<_NameSheet> {
+  late final _c = TextEditingController(text: widget.edit == null ? '' : capitalize(widget.edit!.name));
   bool _busy = false;
 
   @override
@@ -375,11 +352,14 @@ class _AddSheetState extends State<_AddSheet> {
     super.dispose();
   }
 
+  bool get _locked => widget.edit != null && widget.used > 0;
+
   Future<void> _submit() async {
     final name = normalizeName(_c.text);
     if (_busy || name.isEmpty || validateCatalogName(name, widget.existing) != null) return;
+    if (widget.edit != null && name == widget.edit!.name) return Navigator.pop(context);
     setState(() => _busy = true);
-    final ok = await widget.onCreate(name);
+    final ok = await widget.onSave(name);
     if (!mounted) return;
     if (ok) {
       Navigator.pop(context);
@@ -390,15 +370,15 @@ class _AddSheetState extends State<_AddSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isMethod = widget.kind == CatalogKind.method;
+    final editing = widget.edit != null;
     final name = normalizeName(_c.text);
     final err = validateCatalogName(name, widget.existing);
-    final v = isMethod ? const CatVisual(Icons.account_balance_wallet_outlined, AppTheme.indigo) : catVisual(name);
+    final v = catVisual(name);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(isMethod ? 'New payment method' : 'New ${widget.kind.name} category', style: Theme.of(context).textTheme.titleLarge),
+          Text(editing ? 'Rename category' : 'New ${widget.kind.name} category', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
           Row(children: [
             IconTile(icon: v.icon, color: v.color),
@@ -406,33 +386,32 @@ class _AddSheetState extends State<_AddSheet> {
             Expanded(
               child: TextField(
                 controller: _c,
-                autofocus: true,
-                enabled: !_busy,
+                autofocus: !_locked,
+                enabled: !_busy && !_locked,
                 maxLength: 60,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.done,
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Name',
-                  hintText: isMethod ? 'e.g. eSewa' : 'e.g. Pets',
-                  errorText: err,
-                  counterText: '',
-                ),
+                decoration: InputDecoration(labelText: 'Name', hintText: 'e.g. Pets', errorText: err, counterText: ''),
               ),
             ),
           ]),
-          if (!isMethod && name.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text('The icon is picked from the name.', style: Theme.of(context).textTheme.bodySmall),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _locked
+                  ? '${widget.used} transaction${widget.used == 1 ? ' uses' : 's use'} this name, so it cannot be renamed. Add a new category and hide this one instead.'
+                  : 'The icon is picked from the name.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
+          ),
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: (_busy || name.isEmpty || err != null) ? null : _submit,
+            onPressed: (_busy || _locked || name.isEmpty || err != null) ? null : _submit,
             child: _busy
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                : Text('Add ${name.isEmpty ? (isMethod ? 'payment method' : 'category') : '"${capitalize(name)}"'}'),
+                : Text(editing ? 'Save name' : 'Add ${name.isEmpty ? 'category' : '"${capitalize(name)}"'}'),
           ),
         ]),
       ),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/routes/app_router.dart';
+import '../../core/local/local_attachment_repository.dart';
 import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/catalog_repository.dart';
 import '../../core/repositories/expense_repository.dart';
@@ -10,14 +12,18 @@ import '../../core/repositories/transfer_repository.dart';
 import '../../core/services/last_account.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/account_model.dart';
+import '../../models/catalog_models.dart';
 import '../../models/expense_model.dart';
 import '../../models/income_model.dart';
 import '../../widgets/account_widgets.dart';
+import '../../widgets/attachment_strip.dart';
 import '../../widgets/category_picker.dart';
+import '../../widgets/date_sheet.dart';
 import '../../widgets/ui.dart';
+import 'add_form_logic.dart';
 
 /// One-screen add form for an expense or an income.
-/// Continue = save and stay (amount and note cleared) so a run of entries is fast.
+/// Continue = save and stay (amount and note cleared; date, category and account stay) so a run of entries is fast.
 /// Save = save and close.
 class AddTransactionScreen extends StatefulWidget {
   final bool income;
@@ -33,34 +39,27 @@ class AddTransactionScreen extends StatefulWidget {
 }
 
 class _AddTransactionScreenState extends State<AddTransactionScreen> {
-  // System defaults ship in the app (same names as the server's); user-created ones come from the local DB.
-  static const _expenseCommon = ['food', 'transportation', 'utilities', 'entertainment', 'healthcare', 'personal', 'other'];
-  static const _expenseDefaults = [..._expenseCommon, 'housing', 'insurance', 'education', 'savings', 'debt'];
-  static const _incomeCommon = ['salary', 'freelance', 'business', 'gift', 'investment', 'other'];
-  static const _incomeDefaults = _incomeCommon;
-  static const _payDefaults = ['cash', 'card', 'bank transfer', 'mobile wallet'];
-
   late bool _income = widget.income || widget.incomeData != null;
   String? _editingId;
   DateTime? _createdAt;
   late bool _transfer = widget.transferData != null;
   bool get _editing => widget.expenseId != null || widget.incomeData != null || widget.transferData != null;
-  // Accounts: Income gets an optional account; Transfer needs a From and a To.
+  // One account selector (expense: Account, income: Received in); Transfer needs a From and a To.
   List<Account> _accounts = [];
   String? _accountId, _fromId, _toId, _lastUsedId;
-  String _amount = '0';
+  String? _legacyMethod; // old row with a payment method but no account: shown as a read-only chip until the user picks one
+  final _amountCtl = TextEditingController();
+  final _amountFocus = FocusNode();
   String? _category;
-  String? _payment;
   DateTime _date = _today();
   final _note = TextEditingController();
-  List<String> _expenseCats = List.of(_expenseDefaults);
-  List<String> _incomeCats = List.of(_incomeDefaults);
-  List<String> _methods = List.of(_payDefaults);
+  late var _att = AttachmentController(repository: context.read<LocalAttachmentRepository>());
+  List<String> _expenseCats = List.of(kDefaultExpenseCategories);
+  List<String> _incomeCats = List.of(kDefaultIncomeCategories);
   bool _saving = false;
   int _added = 0;
-  // Usage history, newest first: drives quick ordering and the "Recent" section.
-  List<String> _expHist = [], _incHist = [], _expPayHist = [], _incPayHist = [];
-  bool _touchedCat = false;
+  // Usage history, newest first: the "Recent" section of the category sheet and the most used account chips.
+  List<String> _expHist = [], _incHist = [], _expAccHist = [], _incAccHist = [];
   final _lastCat = <bool, String?>{}; // category remembered per kind when toggling
   String? _snapshot; // edit mode: form state as loaded, to detect unsaved changes
 
@@ -69,11 +68,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     return DateTime(n.year, n.month, n.day);
   }
 
+  String get _amount => amountState(_amountCtl.text);
   List<String> get _cats => _income ? _incomeCats : _expenseCats;
   List<String> get _catHist => _income ? _incHist : _expHist;
-  List<String> get _payHist => _income ? _incPayHist : _expPayHist;
-  String _sig() => '$_amount|$_category|$_payment|$_date|${_note.text.trim()}|$_accountId|$_fromId|$_toId';
-  bool get _dirty => _editing ? (_snapshot != null && _snapshot != _sig()) : (_amount != '0' || _note.text.trim().isNotEmpty);
+  List<String> get _accHist => _income ? _incAccHist : _expAccHist;
+  String _sig() => '$_amount|$_category|$_legacyMethod|$_date|${_note.text.trim()}|$_accountId|$_fromId|$_toId';
+  bool get _dirty => _att.dirty || (_editing ? (_snapshot != null && _snapshot != _sig()) : (_amount != '0' || _note.text.trim().isNotEmpty));
   double get _value => double.tryParse(_amount) ?? 0;
   bool get _canSave => !_saving && (_transfer ? validateTransfer(fromId: _fromId, toId: _toId, amount: _value) == null : _value > 0 && _category != null);
   bool get _canTransfer => activeAccounts(_accounts).length >= 2 || (_editing && _transfer);
@@ -82,9 +82,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   void initState() {
     super.initState();
     _category = _cats.first;
-    _payment = _methods.first;
-    _loadCatalog().then((_) => _loadForEdit()).then((_) => _loadHistory());
-    _loadAccounts();
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _loadAccounts();
+    await _loadCatalog();
+    await _loadForEdit();
+    await _loadHistory();
   }
 
   Future<void> _loadAccounts() async {
@@ -105,7 +110,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
 
   String _accName(String? id) => accountById(_accounts, id)?.name ?? (id == null ? 'Choose account' : 'Unknown account');
 
-  /// [side]: 'from' | 'to' | null (the Income account chip).
+  /// [side]: 'from' | 'to' | null (the Expense/Income account selector).
   Future<void> _pickAccount(String? side) async {
     final prefs = context.read<PreferencesService>();
     final current = side == 'from' ? _fromId : (side == 'to' ? _toId : _accountId);
@@ -113,7 +118,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       context,
       accounts: _accounts,
       selectedId: current,
-      title: side == 'from' ? 'From account' : (side == 'to' ? 'To account' : 'Account'),
+      title: side == 'from' ? 'From account' : (side == 'to' ? 'To account' : (_income ? 'Received in' : 'Account')),
       fmt: prefs.formatMoney,
       excludeId: side == 'from' ? _toId : (side == 'to' ? _fromId : null),
       allowNone: side == null,
@@ -128,6 +133,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         _toId = r.account?.id;
       } else {
         _accountId = r.account?.id;
+        _legacyMethod = null;
       }
     });
   }
@@ -167,6 +173,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     } else if (inc != null) {
       _accountId = inc['accountId'] as String?;
       _editingId = '${inc['id']}';
+      _att.load('income', _editingId!);
       amount = _num(inc['amount']);
       cat = '${inc['category']}';
       pay = inc['receivingMethod'] as String?;
@@ -180,6 +187,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         return;
       }
       _editingId = e.id;
+      _att.load('expense', e.id);
       _createdAt = e.createdAt;
       amount = e.amount;
       cat = e.categoryKey;
@@ -189,14 +197,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _accountId = e.accountId;
     }
     setState(() {
-      _amount = amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toStringAsFixed(2);
+      _amountCtl.text = amount <= 0 ? '' : (amount == amount.roundToDouble() ? amount.toInt().toString() : amount.toStringAsFixed(2));
       if (cat != null && !_cats.contains(cat)) _cats.add(cat);
       _category = cat ?? _category;
       if (tr != null) _category = null; // not used by transfers
-      if (pay != null && pay.isNotEmpty) {
-        if (!_methods.contains(pay)) _methods.add(pay);
-        _payment = pay;
-      }
+      // An old row has a method but no account: keep showing (and saving) the method until the user picks an account.
+      if (_accountId == null && pay != null && pay.trim().isNotEmpty) _legacyMethod = pay.trim();
       _date = DateTime(date.year, date.month, date.day);
       _note.text = (note == null || note == capitalize(cat ?? '')) ? '' : note;
       _snapshot = _sig();
@@ -204,7 +210,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _loadHistory() async {
-    List<String> expC = [], expP = [], incC = [], incP = [];
+    List<String> expC = [], expA = [], incC = [], incA = [];
     final repo = context.read<ExpenseRepository>();
     final incomes = context.read<IncomeRepository>();
     try {
@@ -212,59 +218,46 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       list.sort((a, b) => b.date.compareTo(a.date));
       final recent = list.take(300);
       expC = [for (final e in recent) e.categoryKey];
-      expP = [for (final e in recent) if ((e.paymentMethod ?? '').isNotEmpty) e.paymentMethod!];
+      expA = [for (final e in recent) if (e.accountId != null) e.accountId!];
     } catch (_) {}
     try {
       final list = await incomes.getIncomes();
       list.sort((a, b) => b.date.compareTo(a.date));
       final recent = list.take(300);
       incC = [for (final i in recent) i.category];
-      incP = [for (final i in recent) if ((i.receivingMethod ?? '').isNotEmpty) i.receivingMethod!];
+      incA = [for (final i in recent) if (i.accountId != null) i.accountId!];
     } catch (_) {}
     if (!mounted) return;
     setState(() {
       _expHist = expC;
       _incHist = incC;
-      _expPayHist = expP;
-      _incPayHist = incP;
-      if (!_editing && !_touchedCat) {
-        final q = quickItems(_cats, _catHist, null);
-        if (q.isNotEmpty) _category = q.first;
-      }
+      _expAccHist = expA;
+      _incAccHist = incA;
     });
   }
 
   @override
   void dispose() {
     _note.dispose();
+    _att.discard().whenComplete(_att.dispose); // no-op after a commit
+    _amountCtl.dispose();
+    _amountFocus.dispose();
     super.dispose();
   }
 
+  /// The user's own order (their rows, or the built-in names until the defaults are materialised).
   Future<void> _loadCatalog() async {
     final cats = context.read<CategoryRepository>();
-    final pays = context.read<PaymentMethodRepository>();
-    List<String> merge(List<String> defaults, Iterable<String> custom) {
-      final seen = {for (final d in defaults) d.toLowerCase()};
-      return [...defaults, for (final c in custom) if (c.trim().isNotEmpty && seen.add(c.trim().toLowerCase())) c.trim()];
-    }
-
-    List<String> ordered(List<String> all, List<String> common) => [
-          ...common.where(all.contains),
-          ...(all.where((c) => !common.contains(c)).toList()..sort()),
-        ];
-    var exp = _expenseDefaults.toList(), inc = _incomeDefaults.toList(), pay = _payDefaults.toList();
+    var exp = _expenseCats, inc = _incomeCats;
     try {
-      exp = merge(_expenseDefaults, [for (final c in await cats.getCategories(type: 'expense')) c.name]);
-      inc = merge(_incomeDefaults, [for (final c in await cats.getCategories(type: 'income')) c.name]);
-      pay = merge(_payDefaults, [for (final m in await pays.getPaymentMethods()) m.name]);
+      exp = orderedCategoryNames(await cats.getCategories(type: 'expense'), 'expense');
+      inc = orderedCategoryNames(await cats.getCategories(type: 'income'), 'income');
     } catch (_) {}
     if (!mounted) return;
     setState(() {
-      _expenseCats = ordered(exp, _expenseCommon);
-      _incomeCats = ordered(inc, _incomeCommon);
-      _methods = pay;
-      if (!_cats.contains(_category)) _category = _cats.first;
-      if (!_methods.contains(_payment)) _payment = _methods.first;
+      _expenseCats = exp;
+      _incomeCats = inc;
+      if (!_cats.contains(_category) && !_editing) _category = _cats.isEmpty ? null : _cats.first;
     });
   }
 
@@ -284,26 +277,25 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _lastCat[_income] = _category;
       _income = income;
       final back = _lastCat[income];
-      _category = back != null && _cats.contains(back) ? back : quickItems(_cats, _catHist, null).first;
-      _touchedCat = false;
+      _category = back != null && _cats.contains(back) ? back : (_cats.isEmpty ? null : _cats.first);
     });
   }
 
-  Future<String?> _create(String name, {required bool payment}) async {
-    final String saved;
+  Future<String?> _create(String name) async {
     try {
-      saved = payment
-          ? (await context.read<PaymentMethodRepository>().createPaymentMethod(name)).name
-          : (await context.read<CategoryRepository>().createCategory(name, _income ? 'income' : 'expense')).name;
+      await context.read<CategoryRepository>().createCategory(name, _income ? 'income' : 'expense');
     } catch (_) {
       return 'Could not add it. Please try again.';
     }
-    if (!mounted) return null;
-    setState(() {
-      final list = payment ? _methods : _cats;
-      if (!list.contains(saved)) list.add(saved);
-    });
+    if (mounted) await _loadCatalog();
     return null;
+  }
+
+  Future<void> _manageCategories() async {
+    await Navigator.of(context).pushNamed(AppRoutes.manageCatalog);
+    if (!mounted) return;
+    await _loadCatalog();
+    if (mounted && !_cats.contains(_category) && !_editing) setState(() => _category = _cats.isEmpty ? null : _cats.first);
   }
 
   Future<void> _moreCategories() async {
@@ -314,25 +306,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         recent: recentItems(_cats, _catHist),
         selected: _category,
         noun: 'category',
-        onCreate: (n) => _create(n, payment: false));
+        onCreate: _create,
+        onManage: _manageCategories);
     if (r != null && mounted && kind == _income) {
-      setState(() {
-        _category = r;
-        _touchedCat = true;
-      });
+      setState(() => _category = _cats.firstWhere((c) => c.toLowerCase() == r.toLowerCase(), orElse: () => r));
     }
-  }
-
-  Future<void> _morePayments() async {
-    final r = await showPickSheet(context,
-        title: _income ? 'Received via' : 'Paid with',
-        items: List.of(_methods),
-        recent: recentItems(_methods, _payHist),
-        selected: _payment,
-        noun: 'payment method',
-        icons: false,
-        onCreate: (n) => _create(n, payment: true));
-    if (r != null && mounted) setState(() => _payment = r);
   }
 
   Future<void> _close() async {
@@ -350,23 +328,16 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       );
       if (discard != true || !mounted) return;
     }
-    Navigator.of(context).pop(_added > 0);
-  }
-
-  void _press(String k) {
-    HapticFeedback.selectionClick();
-    setState(() => _amount = applyKey(_amount, k));
+    await _att.discard();
+    if (mounted) Navigator.of(context).pop(_added > 0);
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date.isAfter(_today()) ? _today() : _date,
-      firstDate: _date.isBefore(DateTime(2015)) ? _date : DateTime(2015),
-      lastDate: _today(), // no future dates
-    );
-    if (picked != null) setState(() => _date = DateTime(picked.year, picked.month, picked.day));
+    final picked = await showDateSheet(context, initial: _date);
+    if (picked != null && mounted) setState(() => _date = dayOnly(picked));
   }
+
+  void _shiftDay(int d) => setState(() => _date = clampToToday(DateTime(_date.year, _date.month, _date.day + d), _today()));
 
   /// Returns true when saved.
   Future<bool> _commit() async {
@@ -374,6 +345,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     setState(() => _saving = true);
     final note = _note.text.trim();
     final name = _category ?? '';
+    String? savedId;
+    final method = _accountId != null ? methodFor(accountById(_accounts, _accountId)) : _legacyMethod;
     try {
       if (_transfer) {
         final repo = context.read<TransferRepository>();
@@ -394,7 +367,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           description: note.isEmpty ? capitalize(name) : note,
           category: name,
           date: _date,
-          receivingMethod: _payment,
+          receivingMethod: method,
           note: note.isEmpty ? null : note,
           accountId: _accountId,
           createdAt: now,
@@ -403,27 +376,31 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         if (_editing) {
           if (await repo.updateIncome(built) == null) throw Exception('not saved');
         } else {
-          await repo.createIncome(built);
+          savedId = (await repo.createIncome(built)).id;
         }
+        if (_editing) savedId = _editingId;
+        await _att.commit('income', savedId!);
         await setLastUsedAccountId(_accountId);
       } else {
         final (cat, custom) = Expense.parseCategory(name);
         final repo = context.read<ExpenseRepository>();
         final built = Expense(
-              id: _editingId ?? '',
-              amount: _value,
-              description: note.isEmpty ? capitalize(name) : note,
-              category: cat,
-              customCategory: custom,
-              date: _date,
-              paymentMethod: _payment,
-              note: note.isEmpty ? null : note,
-              accountId: _accountId,
-              createdAt: _createdAt ?? DateTime.now(),
-              updatedAt: DateTime.now(),
-            );
+          id: _editingId ?? '',
+          amount: _value,
+          description: note.isEmpty ? capitalize(name) : note,
+          category: cat,
+          customCategory: custom,
+          date: _date,
+          paymentMethod: method,
+          note: note.isEmpty ? null : note,
+          accountId: _accountId,
+          createdAt: _createdAt ?? DateTime.now(),
+          updatedAt: DateTime.now(),
+        );
         final saved = _editing ? await repo.updateExpense(built) : await repo.createExpense(built);
         if (saved == null) throw Exception('not saved');
+        await _att.commit('expense', saved.id);
+        await setLastUsedAccountId(_accountId);
       }
       return true;
     } catch (e) {
@@ -436,14 +413,19 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     }
   }
 
+  /// Saves and stays: only the amount and note are cleared. The date (and category, account) are kept so a run of
+  /// entries for one day needs no further taps. Focus is left exactly as it is: the keyboard never re-opens by itself.
   Future<void> _continue() async {
     final prefs = context.read<PreferencesService>();
     final amountText = prefs.formatMoney(_value);
     if (await _commit() && mounted) {
       HapticFeedback.lightImpact();
       setState(() {
-        _amount = '0';
+        _amountCtl.clear();
         _note.clear();
+        final old = _att;
+        _att = AttachmentController(repository: context.read<LocalAttachmentRepository>());
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
         _added++;
       });
       ScaffoldMessenger.of(context)
@@ -456,11 +438,75 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     if (await _commit() && mounted) Navigator.of(context).pop(true);
   }
 
-  String _dateLabel() {
-    final t = _today();
-    if (_date == t) return 'Today';
-    if (_date == t.subtract(const Duration(days: 1))) return 'Yesterday';
-    return context.read<PreferencesService>().formatDate(_date);
+  Widget _dateRow(PreferencesService prefs) {
+    final today = _today();
+    final theme = Theme.of(context);
+    final canPrev = _date.isAfter(DateTime(2000));
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.card(context),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.rule(context)),
+      ),
+      child: Row(children: [
+        IconButton(key: const ValueKey('date_prev'), tooltip: 'Previous day', icon: const Icon(Icons.chevron_left), onPressed: canPrev ? () => _shiftDay(-1) : null),
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: 'Date, ${formatLongDate(_date)}. Tap to change',
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('date_open'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: _pickDate,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    const Icon(Icons.calendar_today_outlined, size: 16, color: AppTheme.indigo),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        formatLongDate(_date, monthFirst: prefs.dateFormat == 'MM/DD/YYYY'),
+                        key: const ValueKey('date_label'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                      ),
+                    ),
+                  ]),
+                  Text(relativeDay(_date, today), style: theme.textTheme.bodySmall),
+                ]),
+              ),
+            ),
+          ),
+        ),
+        IconButton(key: const ValueKey('date_next'), tooltip: 'Next day', icon: const Icon(Icons.chevron_right), onPressed: _date.isBefore(today) ? () => _shiftDay(1) : null),
+      ]),
+    );
+  }
+
+  Widget _accountSection() {
+    final quick = quickAccounts(_accounts, _accHist, _accountId);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(_income ? 'Received in' : 'Account', style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (_legacyMethod != null && _accountId == null)
+          _Chip(key: const ValueKey('legacy_method_chip'), label: '${capitalize(_legacyMethod!)} (old)', on: true, onTap: () => _pickAccount(null)),
+        for (final a in quick) _Chip(key: ValueKey('acc_chip_${a.id}'), label: a.name, on: a.id == _accountId, onTap: () => setState(() {
+              _accountId = a.id;
+              _legacyMethod = null;
+            })),
+        _Chip(
+          key: const ValueKey('account_chip'),
+          label: _accounts.isEmpty ? 'Add account' : (_accountId == null && _legacyMethod == null ? 'No account' : 'More'),
+          on: false,
+          icon: _accounts.isEmpty ? Icons.add : Icons.more_horiz,
+          onTap: () => _pickAccount(null),
+        ),
+      ]),
+    ]);
   }
 
   Widget _transferAccounts(BuildContext context, PreferencesService prefs) {
@@ -539,13 +585,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     final prefs = context.watch<PreferencesService>();
     final dark = AppTheme.isDark(context);
     final canSave = _canSave;
-    final today = _today();
-    final isToday = _date == today;
-    final isYesterday = _date == today.subtract(const Duration(days: 1));
-
-    final small = MediaQuery.sizeOf(context).height < 640;
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0; // keyboard up: hide keypad so nothing overflows
-    final quickPay = quickItems(_methods, _payHist, _payment, max: 3);
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final symbol = prefs.formatMoney(0).replaceAll(RegExp(r'[0-9.,]'), '');
+    const amountStyleSize = 46.0;
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) {
@@ -553,142 +595,140 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       },
       child: Scaffold(
       body: Column(children: [
-        _clampScale(
-          GradientHeader(
-          padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 16),
-          child: Column(children: [
-            Row(children: [
-              _GlassButton(icon: Icons.chevron_left, label: 'Close', onTap: _close),
-              Expanded(
-                child: Center(
-                  child: _editing
-                      ? Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))
-                      : Container(
-                          width: 270,
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
-                          child: Row(children: [
-                            _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
-                            _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
-                            _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
-                          ]),
-                        ),
-                ),
-              ),
-              SizedBox(
-                width: 64,
-                child: _added > 0
-                    ? Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                        decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
-                        child: Text('$_added added', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                      )
-                    : null,
-              ),
-            ]),
-            const SizedBox(height: 12),
-            Text(_transfer ? 'Transfer amount' : (_income ? 'Income amount' : 'Expense amount'), style: const TextStyle(color: Colors.white, fontSize: 13.5)),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                '${prefs.formatMoney(0).replaceAll(RegExp(r'[0-9.,]'), '')}$_amount',
-                style: AppTheme.amount(context, size: 46, color: Colors.white),
-              ),
-            ),
-          ]),
-        )),
         Expanded(
+          // The header scrolls with the form: with the system keyboard up nothing fixed can overflow, and Save stays reachable.
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            padding: EdgeInsets.zero,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: [
-              if (_transfer) ...[
-                _transferAccounts(context, prefs),
-                const SizedBox(height: 16),
-              ] else ...[
-              Text('Category', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              CategoryGrid(
-                quick: quickItems(_cats, _catHist, _category),
-                selected: _category,
-                onSelect: (c) => setState(() {
-                  _category = c;
-                  _touchedCat = true;
-                }),
-                onMore: _moreCategories,
-              ),
-              const SizedBox(height: 16),
-              ],
-              Text('Date', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                _Chip(label: 'Today', on: isToday, onTap: () => setState(() => _date = today)),
-                _Chip(label: 'Yesterday', on: isYesterday, onTap: () => setState(() => _date = today.subtract(const Duration(days: 1)))),
-                _Chip(label: (isToday || isYesterday) ? 'Pick date' : _dateLabel(), on: !(isToday || isYesterday), icon: Icons.calendar_today_outlined, onTap: _pickDate),
-              ]),
-              if (!_transfer) ...[
-              const SizedBox(height: 16),
-              Text(_income ? 'Received via' : 'Paid with', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final m in quickPay) _Chip(label: capitalize(m), on: m == _payment, onTap: () => setState(() => _payment = m)),
-                _Chip(label: _methods.length > 3 ? 'More' : 'Add new', on: false, icon: _methods.length > 3 ? Icons.more_horiz : Icons.add, onTap: _morePayments),
-              ]),
-              ...[
-
-                const SizedBox(height: 16),
-                Text('Account', style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(height: 8),
-                Wrap(children: [
-                  _Chip(
-                    key: const ValueKey('account_chip'),
-                    label: _accountId == null ? 'No account' : _accName(_accountId),
-                    on: _accountId != null,
-                    icon: Icons.account_balance_wallet_outlined,
-                    onTap: () => _pickAccount(null),
-                  ),
-                ]),
-              ],
-              ],
-              const SizedBox(height: 16),
-              Text('Note', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _note,
-                maxLength: 200,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  hintText: _transfer ? 'e.g. Cash to bank' : (_income ? 'e.g. December salary' : 'e.g. Lunch with team'),
-                  counterText: '',
+              _clampScale(
+                GradientHeader(
+                  padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 16),
+                  child: Column(children: [
+                    Row(children: [
+                      _GlassButton(icon: Icons.chevron_left, label: 'Close', onTap: _close),
+                      Expanded(
+                        child: Center(
+                          child: _editing
+                              ? Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))
+                              : Container(
+                                  width: 270,
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
+                                  child: Row(children: [
+                                    _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
+                                    _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
+                                    _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
+                                  ]),
+                                ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 64,
+                        child: _added > 0
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                                decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
+                                child: Text('$_added added', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                              )
+                            : null,
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
+                    Text(_transfer ? 'Transfer amount' : (_income ? 'Income amount' : 'Expense amount'), style: const TextStyle(color: Colors.white, fontSize: 13.5)),
+                    // One big tappable amount: tapping it opens the system decimal keyboard (never opened automatically).
+                    TextField(
+                      key: const ValueKey('amount_field'),
+                      controller: _amountCtl,
+                      focusNode: _amountFocus,
+                      onChanged: (_) => setState(() {}),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textInputAction: TextInputAction.done,
+                      inputFormatters: const [AmountFormatter()],
+                      textAlign: TextAlign.center,
+                      cursorColor: Colors.white,
+                      style: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                        hintText: '0',
+                        hintStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white54),
+                        prefixText: symbol,
+                        prefixStyle: AppTheme.amount(context, size: amountStyleSize, color: Colors.white),
+                      ),
+                    ),
+                    ListenableBuilder(
+                      listenable: _amountFocus,
+                      builder: (_, __) => Text(_amountFocus.hasFocus || _amount != '0' ? '' : 'Tap the amount to type it', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    ),
+                  ]),
                 ),
               ),
-              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (_transfer) ...[
+                    _transferAccounts(context, prefs),
+                    const SizedBox(height: 16),
+                  ] else ...[
+                    Text('Category', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    CategoryGrid(
+                      quick: quickItems(_cats, const [], _category),
+                      selected: _category,
+                      onSelect: (c) => setState(() => _category = c),
+                      onMore: _moreCategories,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  Text('Date', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  _dateRow(prefs),
+                  if (_date.isBefore(_today()))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('New entries keep this date until you change it.', style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  if (!_transfer) ...[
+                    const SizedBox(height: 16),
+                    _accountSection(),
+                  ],
+                  const SizedBox(height: 16),
+                  Text('Note', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _note,
+                    maxLength: 200,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: _transfer ? 'e.g. Cash to bank' : (_income ? 'e.g. December salary' : 'e.g. Lunch with team'),
+                      counterText: '',
+                    ),
+                  ),
+                  if (!_transfer) ...[
+                    const SizedBox(height: 16),
+                    Text('Photos', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    AttachmentField(controller: _att),
+                  ],
+                  const SizedBox(height: 8),
+                ]),
+              ),
             ],
           ),
         ),
         _clampScale(Container(
-          padding: EdgeInsets.fromLTRB(12, 10, 12, 10 + MediaQuery.of(context).padding.bottom),
+          padding: EdgeInsets.fromLTRB(12, 10, 12, 10 + (typing ? 0 : MediaQuery.of(context).padding.bottom)),
           decoration: BoxDecoration(
             color: AppTheme.card(context),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             boxShadow: dark ? null : const [BoxShadow(color: Color(0x1414162B), blurRadius: 14, offset: Offset(0, -3))],
           ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (!typing) ...[
-              GridView.count(
-                crossAxisCount: 3,
-                shrinkWrap: true,
-                padding: EdgeInsets.zero,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: small ? 4.2 : 2.9,
-                children: [
-                  for (final k in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'b'])
-                    _Key(label: k, onTap: () => _press(k)),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
             Row(children: [
               if (!_editing) ...[
                 Expanded(child: OutlinedButton(onPressed: canSave ? _continue : null, child: const Text('Continue'))),
@@ -703,9 +743,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 ),
               ),
             ]),
-            if (!_editing && !typing && !small) ...[
+            if (!_editing && !typing) ...[
               const SizedBox(height: 6),
-              Text('Continue saves this one and keeps the form open for the next.', style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
+              Text('Continue saves this one and keeps the date for the next.', style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
             ],
           ]),
         )),
@@ -713,16 +753,6 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       ),
     );
   }
-}
-
-/// Keypad rule: digits append (max 9 integer digits, 2 decimals), '.' once ('.' first gives 0.), 'b' deletes, a lone 0 is replaced.
-String applyKey(String a, String k) {
-  if (k == 'b') return a.length > 1 ? a.substring(0, a.length - 1) : '0';
-  if (k == '.') return a.contains('.') ? a : '$a.';
-  if (a == '0') return k;
-  if (!a.contains('.') && a.length >= 9) return a;
-  if (a.contains('.') && a.split('.')[1].length >= 2) return a;
-  return a + k;
 }
 
 class _GlassButton extends StatelessWidget {
@@ -792,35 +822,8 @@ class _Chip extends StatelessWidget {
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             if (icon != null) ...[Icon(icon, size: 16), const SizedBox(width: 6)],
-            Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
           ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _Key extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  const _Key({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final back = label == 'b';
-    return Semantics(
-      button: true,
-      label: back ? 'Delete' : (label == '.' ? 'Decimal point' : label),
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor, borderRadius: BorderRadius.circular(12)),
-          child: back
-              ? const Icon(Icons.backspace_outlined, size: 22)
-              : Text(label, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
         ),
       ),
     );

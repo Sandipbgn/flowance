@@ -1,8 +1,11 @@
+import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../../models/account_model.dart';
+import '../../models/catalog_models.dart' show kCashAccountId;
 import '../repositories/account_repository.dart';
 import 'db_provider.dart';
 import 'entity_specs.dart';
+import '../sync/outbox.dart';
 import 'local_store.dart';
 
 class LocalAccountRepository implements AccountRepository {
@@ -45,8 +48,32 @@ class LocalAccountRepository implements AccountRepository {
     return Account(id: id, name: name.trim(), type: type, openingBalance: openingBalance, balance: openingBalance);
   }
 
+  /// Every user starts with a Cash account. Created once, after the first full pull (an existing server "Cash"
+  /// has arrived by then and is respected), with an id that is the same on every device. See phase4-add-form.md.
+  Future<void> ensureCash() async {
+    final db = await dbProvider.database;
+    var added = false;
+    await db.transaction((t) async {
+      final st = {for (final r in await t.query('sync_state', where: "key IN ('initialSyncDone', 'cashAccountSeeded')")) r['key']: r['value']};
+      if (st['initialSyncDone'] != '1' || st['cashAccountSeeded'] == '1') return;
+      final has = await t.query('accounts', columns: ['id'], where: 'id = ? OR lower(name) = ?', whereArgs: [kCashAccountId, 'cash'], limit: 1);
+      if (has.isEmpty) {
+        final now = DateTime.now().toIso8601String();
+        final row = {'id': kCashAccountId, 'name': 'Cash', 'type': 'cash', 'openingBalance': 0.0, 'archived': 0, 'createdAt': now, 'updatedAt': now};
+        await t.insert('accounts', row);
+        await Outbox.append(t, entity: specAccount.entity, id: kCashAccountId, op: 'create', payload: specAccount.toData(row));
+        added = true;
+      }
+      await t.insert('sync_state', {'key': 'cashAccountSeeded', 'value': '1'}, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+    if (added) Outbox.notifyChanged();
+  }
+
   @override
   Future<List<Account>> getAccounts() async {
+    try {
+      await ensureCash();
+    } catch (_) {/* the list still works without the seed */}
     final rows = await (await dbProvider.database).rawQuery('$_select ORDER BY a.createdAt, a.name');
     return rows.map(_from).toList();
   }

@@ -25,7 +25,7 @@ class DBProvider {
   static Future<Database> Function()? opener;
 
   /// Schema version; [onCreate]/[onUpgrade] are public so tests can open a database the same way.
-  static const schemaVersion = 5;
+  static const schemaVersion = 7;
 
   Future<Database> _initDB(String fileName) async {
     if (opener != null) return opener!();
@@ -120,6 +120,25 @@ class DBProvider {
       )
     ''');
     await _createV5Tables(db);
+    await _addV6(db);
+    await _addV7(db);
+  }
+
+  /// v7: bill/image attachments. `localPath` is the FILE NAME inside <app support>/attachments (the container path
+  /// changes between iOS updates); '' = bytes not on this device yet (downloaded = 0).
+  static Future<void> _addV7(DatabaseExecutor db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, ownerType TEXT NOT NULL, ownerId TEXT NOT NULL, '
+        "localPath TEXT NOT NULL DEFAULT '', mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, "
+        "uploadState TEXT NOT NULL DEFAULT 'pending', downloaded INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL)");
+    await db.execute('CREATE INDEX IF NOT EXISTS attachments_owner ON attachments (ownerType, ownerId)');
+  }
+
+  /// v6: category order (user-chosen position; 0 = never ordered, so old rows keep working).
+  static Future<void> _addV6(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(categories)');
+    if (!cols.any((c) => c['name'] == 'sortOrder')) {
+      await db.execute('ALTER TABLE categories ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   /// v5: offline-first tables. The old per-row `synced`/`deleted` columns stay but are unused.
@@ -197,6 +216,12 @@ class DBProvider {
     if (oldVersion < 5) {
       await _createV5Tables(db);
       await _migrateLegacyFlags(db);
+    }
+    if (oldVersion < 6) {
+      await _addV6(db);
+    }
+    if (oldVersion < 7) {
+      await _addV7(db);
     }
   }
 

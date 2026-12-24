@@ -267,16 +267,54 @@ describe('Offline sync: /sync/pull + /sync/push (e2e)', () => {
     expect((await pull(u.token)).changes.filter((c) => !c.deleted)).toHaveLength(0);
   });
 
-  it('immutable catalog rows: re-upsert is a no-op, names unique, caps apply', async () => {
+  it('catalog rows: re-upsert of identical data is a no-op, own names unique, caps apply', async () => {
     const u = await register(app, 'cat');
     const c1 = uuid();
     const r1 = await push(u.token, [up('category', c1, { name: 'Gym', type: 'expense' })]);
-    const r2 = await push(u.token, [up('category', c1, { name: 'Gym', type: 'expense' }), up('category', uuid(), { name: 'gym', type: 'expense' }), up('category', uuid(), { name: 'food', type: 'expense' })]);
+    const r2 = await push(u.token, [up('category', c1, { name: 'Gym', type: 'expense' }), up('category', uuid(), { name: 'gym', type: 'expense' })]);
     expect(r2.results[0]).toMatchObject({ status: 'applied', rev: r1.results[0].rev });
-    expect(r2.results.slice(1).map((x) => x.error.code)).toEqual(['NAME_TAKEN', 'NAME_TAKEN']);
+    expect(r2.results[1].error.code).toBe('NAME_TAKEN');
     expect(r2.rev).toBe(r1.rev);
     for (let i = 0; i < 50; i++) await push(u.token, [up('account', uuid(), acc(`A${i}`))]);
     expect((await push(u.token, [up('account', uuid(), acc('one too many'))])).results[0].error.code).toBe('LIMIT_REACHED');
+  });
+
+  it('categories: sortOrder syncs, a row can shadow a default, rename is locked while used, old clients without sortOrder work', async () => {
+    const u = await register(app, 'ord');
+    const [food, pets, legacy] = [uuid(), uuid(), uuid()];
+    const r = await push(u.token, [
+      up('category', food, { name: 'Food', type: 'expense', sortOrder: 2 }), // shadows the default 'food'
+      up('category', pets, { name: 'Pets', type: 'expense', sortOrder: 1 }),
+      up('category', legacy, { name: 'Legacy', type: 'expense' }), // no sortOrder at all
+    ]);
+    expect(r.results.map((x) => x.status)).toEqual(['applied', 'applied', 'applied']);
+    expect(r.results[0].record).toMatchObject({ name: 'food', sortOrder: 2 });
+    expect(r.results[2].record).toMatchObject({ sortOrder: 0 });
+    // the shadowed default is not listed twice, and the user's order wins
+    const list = (await http().get('/categories?type=expense').set(bearer(u.token)).expect(200)).body;
+    expect(list.filter((c) => c.name === 'food')).toHaveLength(1);
+    const order = list.map((c) => c.name);
+    expect(order.indexOf('pets')).toBeLessThan(order.indexOf('food')); // sortOrder 1 before 2
+    expect(order).toContain('legacy');
+    expect(list.find((c) => c.name === 'food').id).toBe(food);
+    // reorder = upsert of the full snapshot with a new sortOrder
+    const re = await push(u.token, [up('category', pets, { name: 'Pets', type: 'expense', sortOrder: 5 })]);
+    expect(re.results[0]).toMatchObject({ status: 'applied', record: { sortOrder: 5 } });
+    expect((await pull(u.token, 0)).changes.find((c) => c.id === pets).data.sortOrder).toBe(5);
+    // a used name cannot be renamed; an unused one can
+    await push(u.token, [up('expense', uuid(), { ...exp(), category: 'pets' })]);
+    const lock = await push(u.token, [up('category', pets, { name: 'Animals', type: 'expense', sortOrder: 5 })]);
+    expect(lock.results[0].error.code).toBe('CATEGORY_IN_USE');
+    const ok = await push(u.token, [up('category', legacy, { name: 'Renamed', type: 'expense', sortOrder: 3 })]);
+    expect(ok.results[0]).toMatchObject({ status: 'applied', record: { name: 'renamed', sortOrder: 3 } });
+    // an account name is accepted as the payment method
+    await push(u.token, [up('account', uuid(), acc('eSewa'))]);
+    const pm = await push(u.token, [up('expense', uuid(), { ...exp(), paymentMethod: 'esewa' }), up('expense', uuid(), { ...exp(), paymentMethod: 'nowhere' })]);
+    expect(pm.results[0].status).toBe('applied');
+    expect(pm.results[1].error.code).toBeDefined();
+    // REST patch
+    await http().patch(`/categories/${pets}`).set(bearer(u.token)).send({ sortOrder: 9 }).expect(200);
+    await http().patch(`/categories/${uuid()}`).set(bearer(u.token)).send({ sortOrder: 9 }).expect(404);
   });
 
   it('goals REST: CRUD, validation, client id, idempotent POST, userId scoping, tombstone', async () => {

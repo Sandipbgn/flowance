@@ -37,10 +37,15 @@ class FakeApi extends FinanceApi {
 
 class FakeCats implements CategoryRepository, PaymentMethodRepository {
   final List<Category> cats = [
-    Category(id: 'c2', name: 'pets', type: 'expense', createdAt: DateTime(2026)),
-    for (var i = 0; i < 40; i++) Category(id: 'x$i', name: 'extra $i', type: 'expense', createdAt: DateTime(2026)),
+    Category(id: 'c2', name: 'pets', type: 'expense', sortOrder: 1, createdAt: DateTime(2026)),
+    for (var i = 0; i < 40; i++) Category(id: 'x$i', name: 'extra $i', type: 'expense', sortOrder: i + 2, createdAt: DateTime(2026)),
   ];
   final List<String> deleted = [];
+  final List<List<String>> reorders = [];
+  @override
+  Future<Category?> renameCategory(String id, String name) async => null;
+  @override
+  Future<void> reorderCategories(String type, List<String> orderedIds) async => reorders.add(orderedIds);
   @override
   Future<Category> createCategory(String name, String type) async {
     final c = Category(id: 'new-${cats.length}', name: name, type: type, createdAt: DateTime(2026));
@@ -125,25 +130,40 @@ void main() {
     expect(lines[3], contains("'=SUM(A1)"));
   });
 
-  testWidgets('catalog: search, 40+ items, back button pops', (t) async {
+  testWidgets('catalog: 40+ items in the user order, drag handles, back button pops', (t) async {
     await t.binding.setSurfaceSize(const Size(400, 800));
     await t.pumpWidget(host(FakeApi(), const ManageCatalogScreen()));
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
-    expect(find.text('Extra 0'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'pets');
-    await t.pumpAndSettle();
     expect(find.text('Pets'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'zzz');
-    await t.pumpAndSettle();
-    expect(find.textContaining('No match'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'food');
-    await t.pumpAndSettle();
-    expect(find.text('Food'), findsOneWidget);
-    expect(find.byIcon(Icons.lock_outline), findsOneWidget); // built-in is locked
+    expect(find.byKey(const ValueKey('drag_c2')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing); // no search: reordering a filtered list is ambiguous
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('catalog: dragging a handle persists the new order', (t) async {
+    await t.binding.setSurfaceSize(const Size(400, 800));
+    final cats = FakeCats();
+    await t.pumpWidget(host(FakeApi(), const ManageCatalogScreen(), cats: cats));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('drag_c2'))));
+    await t.pump(const Duration(milliseconds: 100));
+    await g.moveBy(const Offset(0, 140));
+    await t.pump(const Duration(milliseconds: 100));
+    await g.up();
+    await t.pumpAndSettle();
+    expect(cats.reorders, hasLength(1));
+    expect(cats.reorders.single.indexOf('c2'), greaterThan(0));
+    expect(cats.reorders.single.length, 41);
+  });
+
+  test('moveItem follows ReorderableListView index rules', () {
+    expect(moveItem(['a', 'b', 'c', 'd'], 0, 3), ['b', 'c', 'a', 'd']);
+    expect(moveItem(['a', 'b', 'c', 'd'], 3, 0), ['d', 'a', 'b', 'c']);
+    expect(moveItem(['a', 'b', 'c'], 0, 3), ['b', 'c', 'a']);
   });
 
   testWidgets('catalog add sheet flags duplicates live', (t) async {
@@ -196,13 +216,12 @@ void main() {
     await t.tap(find.widgetWithText(ElevatedButton, 'Add "Gym"'));
     await t.pumpAndSettle();
     expect(cats.cats.map((c) => c.name), contains('gym'));
-    await t.enterText(find.byType(TextField).first, 'pets');
-    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Delete Pets'));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(TextButton, 'Delete'));
     await t.pumpAndSettle();
     expect(cats.deleted, ['c2']);
+    expect(find.text('Undo'), findsOneWidget);
   });
 
   testWidgets('notifications: opens offline from the saved copy and queues read marks', (t) async {

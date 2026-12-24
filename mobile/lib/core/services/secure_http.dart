@@ -40,6 +40,7 @@ class SecureHttp {
     Map<String, String>? query,
     Map<String, String>? headers,
     String? body,
+    List<int>? bodyBytes, // raw payload (attachment upload); the caller sets Content-Type in [headers]
     String? token,
     Duration? timeout,
   }) async {
@@ -58,6 +59,7 @@ class SecureHttp {
         if (token != null) 'Authorization': 'Bearer $token',
       });
     if (body != null) req.body = body;
+    if (bodyBytes != null) req.bodyBytes = bodyBytes;
     final res = await Future(() async => http.Response.fromStream(await _client.send(req))).timeout(timeout ?? this.timeout);
     if (res.statusCode >= 300 && res.statusCode < 400 && res.statusCode != 304) {
       throw ApiException(res.statusCode, 'Unexpected redirect refused');

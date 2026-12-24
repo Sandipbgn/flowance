@@ -86,7 +86,8 @@ describe('Flowance API (e2e)', () => {
       const list = await request(app.getHttpServer()).get('/categories?type=expense').set(auth()).expect(200);
       expect(list.body.map((c) => c.name)).toContain('food');
       await request(app.getHttpServer()).post('/categories').set(auth()).send({ name: 'Pets', type: 'expense' }).expect(201);
-      await request(app.getHttpServer()).post('/categories').set(auth()).send({ name: 'food', type: 'expense' }).expect(409);
+      await request(app.getHttpServer()).post('/categories').set(auth()).send({ name: 'food', type: 'expense' }).expect(201); // shadows the default (how a default gets reordered)
+      await request(app.getHttpServer()).post('/categories').set(auth()).send({ name: 'Food', type: 'expense' }).expect(409);
       await request(app.getHttpServer()).get('/payment-methods').set(auth()).expect(200);
     });
   });

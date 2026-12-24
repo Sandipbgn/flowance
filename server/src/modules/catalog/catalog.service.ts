@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { coded } from '../../common/coded-exception';
 import { Category, CategoryType } from './entities/category.entity';
 import { PaymentMethod } from './entities/payment-method.entity';
-import { CreateCategoryDto, CreatePaymentMethodDto } from './dto/catalog.dto';
+import { CreateCategoryDto, CreatePaymentMethodDto, UpdateCategoryDto } from './dto/catalog.dto';
 
 // Expense names match the old ExpenseCategory enum so existing clients keep working.
 const DEFAULT_CATEGORIES: Record<CategoryType, string[]> = {
@@ -35,22 +35,43 @@ export class CatalogService implements OnModuleInit {
     }
   }
 
-  listCategories(userId: string, type?: CategoryType) {
+  /** Defaults plus the user's own. A user row of the same name+type replaces (shadows) the default; ordered by the user's sortOrder. */
+  async listCategories(userId: string, type?: CategoryType) {
     const t = type ? { type } : {};
-    return this.categories.find({
-      where: [{ userId: IsNull(), ...t }, { userId, ...t }],
-      order: { type: 'ASC', name: 'ASC' },
-    });
+    const rows = await this.categories.find({ where: [{ userId: IsNull(), ...t }, { userId, ...t }] });
+    const mine = new Set(rows.filter((c) => c.userId).map((c) => `${c.type}/${c.name}`));
+    return rows
+      .filter((c) => c.userId || !mine.has(`${c.type}/${c.name}`))
+      .sort((a, b) => a.type.localeCompare(b.type) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   }
 
   async createCategory(userId: string, dto: CreateCategoryDto & { id?: string }) {
     const name = dto.name.trim().toLowerCase();
     if ((await this.categories.countBy({ userId })) >= MAX_CATEGORIES) throw coded(BadRequestException, 'LIMIT_REACHED', `At most ${MAX_CATEGORIES} custom categories`);
-    const dup = await this.categories.findOne({
-      where: [{ userId: IsNull(), name, type: dto.type }, { userId, name, type: dto.type }],
-    });
-    if (dup) throw coded(ConflictException, 'NAME_TAKEN', 'Category already exists');
-    return this.categories.save(this.categories.create({ id: dto.id, name, type: dto.type, userId }));
+    // Only the user's own rows clash: a row of the same name as a default shadows it (that is how a default gets reordered/hidden).
+    if (await this.categories.exists({ where: { userId, name, type: dto.type } })) throw coded(ConflictException, 'NAME_TAKEN', 'Category already exists');
+    return this.categories.save(this.categories.create({ id: dto.id, name, type: dto.type, userId, sortOrder: dto.sortOrder ?? 0 }));
+  }
+
+  /** Rename and/or reorder. A name used by any transaction or budget is locked (they reference categories by name). */
+  async updateCategory(userId: string, id: string, dto: UpdateCategoryDto) {
+    const c = await this.categories.findOne({ where: { id, userId } });
+    if (!c) throw new NotFoundException('Category not found (default categories cannot be edited)');
+    if (dto.type && dto.type !== c.type) throw coded(BadRequestException, 'VALIDATION', 'A category cannot change type');
+    const name = dto.name?.trim().toLowerCase();
+    if (name && name !== c.name) {
+      if (await this.categories.exists({ where: { userId, name, type: c.type, id: Not(id) } })) throw coded(ConflictException, 'NAME_TAKEN', 'Category already exists');
+      const [{ used }] = await this.categories.query(
+        `SELECT (EXISTS (SELECT 1 FROM expenses WHERE "userId" = $1 AND category = $2)
+              OR EXISTS (SELECT 1 FROM incomes WHERE "userId" = $1 AND category = $2)
+              OR EXISTS (SELECT 1 FROM budgets WHERE "userId" = $1 AND category = $2)) AS used`,
+        [userId, c.name],
+      );
+      if (used) throw coded(ConflictException, 'CATEGORY_IN_USE', 'Transactions or budgets use this category, so it cannot be renamed');
+      c.name = name;
+    }
+    if (dto.sortOrder !== undefined) c.sortOrder = dto.sortOrder;
+    return this.categories.save(c);
   }
 
   async deleteCategory(userId: string, id: string) {
@@ -88,7 +109,9 @@ export class CatalogService implements OnModuleInit {
 
   async assertMethod(userId: string, name?: string) {
     if (!name) return;
-    const ok = await this.methods.exists({ where: [{ userId: IsNull(), name }, { userId, name }] });
+    const ok = (await this.methods.exists({ where: [{ userId: IsNull(), name }, { userId, name }] })) ||
+      // the app derives the method from the chosen account's name
+      (await this.methods.query(`SELECT 1 FROM accounts WHERE "userId" = $1 AND lower(name) = lower($2) LIMIT 1`, [userId, name])).length > 0;
     if (!ok) throw new BadRequestException(`Unknown payment method "${name}"`);
   }
 }

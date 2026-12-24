@@ -80,6 +80,7 @@ Set `NODE_ENV=production` and these environment variables (see `docker-compose.p
 | `DB_PASSWORD` | yes | Postgres password (the database is not published to the host). |
 | `CORS_ORIGINS` | for browser clients | Comma-separated origins, e.g. `https://app.example.com`. Empty means no browser origin is allowed. The mobile app does not need CORS. |
 | `ENABLE_SWAGGER` | no | `true` serves the API docs at `/api/docs` in production. Off by default. |
+| `UPLOAD_DIR` | **yes** | Absolute path where attachment (bill photo) bytes are stored. In compose it is `/data/uploads` on the `flowance_uploads` volume; back that volume up with the DB (`docker run --rm -v flowance_uploads:/d -v $PWD:/b alpine tar czf /b/uploads.tgz -C /d .`). Dev/test default to `./uploads` / a temp dir. |
 | `DB_SYNC` | no | Schema auto-sync is **off** in production. Set `DB_SYNC=true` for the one deploy that changes entities, then set it back to `false`. |
 | `TRUST_PROXY_HOPS` | no | Reverse-proxy hops in front of the API (see `src/common/security/trust-proxy.ts`). |
 | `BIND` | no | Host interface for the API port. Default `127.0.0.1`: put a TLS reverse proxy in front. |

@@ -22,6 +22,7 @@ import { TransfersModule } from './modules/transfers/transfers.module';
 import { MetaModule } from './modules/meta/meta.module';
 import { GoalsModule } from './modules/goals/goals.module';
 import { SyncModule } from './modules/sync/sync.module';
+import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -48,6 +49,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     MetaModule,
     GoalsModule,
     SyncModule,
+    AttachmentsModule,
   ],
   controllers: [AppController],
   providers: [

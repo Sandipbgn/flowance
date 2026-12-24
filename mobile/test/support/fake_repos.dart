@@ -1,3 +1,5 @@
+import 'package:flowance/core/local/local_attachment_repository.dart';
+import 'package:flowance/models/attachment_model.dart';
 import 'package:flowance/core/repositories/account_repository.dart';
 import 'package:flowance/core/repositories/catalog_repository.dart';
 import 'package:flowance/core/repositories/expense_repository.dart';
@@ -101,17 +103,39 @@ class FakeAccounts implements AccountRepository {
 class FakeCategories implements CategoryRepository {
   final List<Category> items;
   FakeCategories([List<String> names = const []])
-      : items = [for (final n in names) Category(id: n, name: n, type: 'expense', createdAt: DateTime(2025))];
+      : items = [for (var i = 0; i < names.length; i++) Category(id: names[i], name: names[i], type: 'expense', sortOrder: i + 1, createdAt: DateTime(2025))];
   @override
   Future<Category> createCategory(String name, String type) async {
-    final c = Category(id: name, name: name.trim(), type: type, createdAt: DateTime.now());
+    final c = Category(id: name, name: name.trim(), type: type, sortOrder: items.length + 1, createdAt: DateTime.now());
     items.add(c);
     return c;
   }
   @override
-  Future<List<Category>> getCategories({String? type}) async => [for (final c in items) if (type == null || c.type == type) c];
+  Future<List<Category>> getCategories({String? type}) async =>
+      [for (final c in items) if (type == null || c.type == type) c]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   @override
-  Future<bool> deleteCategory(String id) async => true;
+  Future<bool> deleteCategory(String id) async {
+    final n = items.length;
+    items.removeWhere((c) => c.id == id);
+    return items.length != n;
+  }
+  @override
+  Future<Category?> renameCategory(String id, String name) async {
+    final i = items.indexWhere((c) => c.id == id);
+    if (i < 0) return null;
+    final o = items[i];
+    return items[i] = Category(id: id, name: name.trim().toLowerCase(), type: o.type, sortOrder: o.sortOrder, createdAt: o.createdAt);
+  }
+  @override
+  Future<void> reorderCategories(String type, List<String> orderedIds) async {
+    final mine = [for (final c in items) if (c.type == type) c];
+    final ids = [...orderedIds.where((i) => mine.any((c) => c.id == i)), ...mine.map((c) => c.id).where((i) => !orderedIds.contains(i))];
+    for (var k = 0; k < ids.length; k++) {
+      final i = items.indexWhere((c) => c.id == ids[k]);
+      final o = items[i];
+      items[i] = Category(id: o.id, name: o.name, type: o.type, sortOrder: k + 1, createdAt: o.createdAt);
+    }
+  }
 }
 
 class FakePayments implements PaymentMethodRepository {
@@ -127,4 +151,14 @@ class FakePayments implements PaymentMethodRepository {
   Future<List<PaymentMethod>> getPaymentMethods() async => List.of(items);
   @override
   Future<bool> deletePaymentMethod(String id) async => true;
+}
+
+/// Add form tests: no photos, no database.
+class FakeAttachmentRepo extends LocalAttachmentRepository {
+  @override
+  Future<List<Attachment>> forOwner(String ownerType, String ownerId) async => [];
+  @override
+  Future<void> commit(String ownerType, String ownerId, {List<Attachment> add = const [], List<String> removeIds = const []}) async {}
+  @override
+  Future<void> discardDrafts(Iterable<Attachment> drafts) async {}
 }

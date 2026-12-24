@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flowance/core/json_safe.dart';
+import 'package:flowance/core/services/secure_http.dart' show ApiException;
+import 'package:flowance/core/sync/attachment_transport.dart';
 import 'package:flowance/core/sync/transport.dart';
 
 /// In-memory implementation of the /sync wire contract (OFFLINE_FIRST.md) used by the engine tests.
-class FakeSyncServer implements SyncTransport {
+class FakeSyncServer implements SyncTransport, AttachmentTransport {
   int rev = 0;
   final rows = <String, ({int rev, Json data})>{}; // "entity/id"
   final tombstones = <String, int>{};
@@ -22,6 +25,31 @@ class FakeSyncServer implements SyncTransport {
   Object? failNext; // thrown by the next call (any kind)
   Completer<void>? pushGate, pullGate;
   int inFlight = 0, maxInFlight = 0;
+
+  // ---- attachments (binary half), additive ----
+  final blobs = <String, Uint8List>{};
+  final uploadLog = <String>[];
+  int? failUploadStatus; // every upload answers this HTTP status (0 = network error) while set
+  Object? failDownload;
+
+  @override
+  Future<void> upload(String id, Uint8List bytes, String sha256) async {
+    uploadLog.add(id);
+    final s = failUploadStatus;
+    if (s != null) {
+      if (s == 0) throw const SocketException('offline');
+      throw ApiException(s, 'no');
+    }
+    if (!rows.containsKey(key('attachment', id))) throw ApiException(404, 'metadata not on server');
+    blobs[id] = bytes;
+  }
+
+  @override
+  Future<Uint8List> download(String id) async {
+    final f = failDownload;
+    if (f != null) throw f;
+    return blobs[id] ?? (throw ApiException(404, 'no file'));
+  }
 
   static String key(String e, String id) => '$e/$id';
 

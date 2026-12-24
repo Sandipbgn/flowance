@@ -252,7 +252,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _row(Icons.person_outline, 'Edit profile', _editProfile, subtitle: 'Needs an internet connection'),
                     _row(Icons.lock_outline, 'Change password', _changePassword, subtitle: 'Needs an internet connection'),
                     _row(Icons.tune, 'Preferences', () => nav.pushNamed(AppRoutes.preferences)),
-                    _row(Icons.category_outlined, 'Categories & payment methods',
+                    _row(Icons.category_outlined, 'Categories',
                         () => nav.pushNamed(AppRoutes.manageCatalog)),
                     _row(Icons.account_balance_wallet_outlined, 'Accounts', () => nav.pushNamed(AppRoutes.accounts)),
                     _row(Icons.savings_outlined, 'Saving goals', () => nav.pushNamed(AppRoutes.savings)),
