@@ -10,11 +10,17 @@ import '../../core/services/app_lock_service.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/user_model.dart';
+import '../../core/services/sync_service.dart';
 import '../../widgets/settings_widgets.dart';
+import '../../widgets/sync_chip.dart';
+import '../sync/sync_screen.dart' show syncSubtitle;
 import 'account_actions.dart';
 import 'profile_header.dart';
 import 'profile_sheets.dart';
 import 'profile_stats.dart';
+
+// ponytail: mirrors pubspec.yaml `version`; add package_info_plus if this drifts.
+const kAppVersion = '1.0.0';
 
 /// "Me": identity, local stats, personal details, money, security, data and sign out.
 class MyProfileScreen extends StatefulWidget {
@@ -158,6 +164,44 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
                     onTap: () => nav.pushNamed(AppRoutes.accounts).then((_) => _loadStats())),
               ]),
               gap,
+              SettingsGroup(title: 'App', children: [
+                SettingsRow(icon: Icons.tune, title: 'Preferences', subtitle: 'Currency, reminders and alerts', onTap: () => nav.pushNamed(AppRoutes.preferences)),
+                SettingsRow(icon: Icons.category_outlined, title: 'Categories', subtitle: 'Add, edit and reorder', onTap: () => nav.pushNamed(AppRoutes.manageCatalog)),
+                SettingsRow(icon: Icons.notifications_outlined, title: 'Notifications', onTap: () => nav.pushNamed(AppRoutes.notifications)),
+                _syncRow(nav),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Appearance', style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: 'system', label: Text('System')),
+                          ButtonSegment(value: 'light', label: Text('Light')),
+                          ButtonSegment(value: 'dark', label: Text('Dark')),
+                        ],
+                        selected: {const {'system', 'light', 'dark'}.contains(prefs.theme) ? prefs.theme : 'system'},
+                        onSelectionChanged: (s) => prefs.update({'theme': s.first}),
+                      ),
+                    ),
+                  ]),
+                ),
+                SettingsRow(
+                  icon: Icons.info_outline,
+                  title: 'About Flowance',
+                  subtitle: 'Version $kAppVersion',
+                  onTap: () => showAboutDialog(
+                    context: context,
+                    applicationName: 'Flowance',
+                    applicationVersion: kAppVersion,
+                    applicationLegalese: 'Personal finance that works offline and syncs when you are back online.',
+                  ),
+                ),
+              ]),
+              gap,
               SettingsGroup(title: 'Security', children: [
                 SettingsRow(icon: Icons.lock_outline, color: amber, title: 'Change password', subtitle: 'Needs internet. Signs you out everywhere.', onTap: () => changePasswordFlow(context)),
                 SettingsRow(
@@ -190,6 +234,15 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         ),
       ]),
     );
+  }
+
+  Widget _syncRow(NavigatorState nav) {
+    final engine = engineOf(context);
+    Widget row(SyncStatus? st) => SettingsRow(
+        icon: Icons.sync, title: 'Sync', subtitle: st == null ? null : syncSubtitle(st), onTap: () => nav.pushNamed(AppRoutes.syncStatus));
+    return engine == null
+        ? row(null)
+        : ValueListenableBuilder<SyncStatus>(valueListenable: engine.status, builder: (_, st, __) => row(st));
   }
 
   Future<void> _setLock(AppLockService lock, bool on) async {

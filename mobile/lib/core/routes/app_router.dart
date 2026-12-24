@@ -8,7 +8,6 @@ import '../../screens/auth/register_screen.dart';
 import '../../screens/budget/budget_overview_screen.dart';
 import '../../screens/budget/create_budget_screen.dart';
 import '../../screens/insights/insights_screen.dart';
-import '../../screens/profile/profile_screen.dart';
 import '../../screens/profile/my_profile_screen.dart';
 import '../../screens/profile/signed_in_devices_screen.dart';
 import '../../screens/savings/savings_goals_screen.dart';
@@ -67,7 +66,7 @@ class AppRouter {
       case AppRoutes.insights:
         return page(const InsightsScreen());
       case AppRoutes.profile:
-        return page(const ProfileScreen());
+        return page(const MyProfileScreen()); // legacy /profile deep link: the old Settings tab is now the Profile 'App' section
       case AppRoutes.me:
         return page(const MyProfileScreen());
       case AppRoutes.devices:
@@ -85,6 +84,8 @@ class AppRouter {
             : const AddTransactionScreen(income: true));
       case AppRoutes.accounts:
         return page(const AccountsScreen());
+      case AppRoutes.addTransfer:
+        return page(const AddTransactionScreen(startAsTransfer: true));
       case AppRoutes.editTransfer:
         // arguments: a transfer JSON map to edit
         return page(args is Map<String, dynamic> ? AddTransactionScreen(transferData: args) : const AddTransactionScreen());
@@ -128,6 +129,7 @@ class AppRoutes {
   static const String income = '/income';
   static const String addIncome = '/income/add';
   static const String accounts = '/accounts';
+  static const String addTransfer = '/transfers/add';
   static const String editTransfer = '/transfers/edit';
   static const String manageCatalog = '/catalog';
   static const String notifications = '/notifications';

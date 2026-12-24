@@ -32,7 +32,10 @@ class AddTransactionScreen extends StatefulWidget {
   final String? expenseId;
   final Map<String, dynamic>? incomeData;
   final Map<String, dynamic>? transferData;
-  const AddTransactionScreen({super.key, this.income = false, this.expenseId, this.incomeData, this.transferData});
+
+  /// Opens a new entry on the Transfer side (Wallet tab shortcut).
+  final bool startAsTransfer;
+  const AddTransactionScreen({super.key, this.income = false, this.expenseId, this.incomeData, this.transferData, this.startAsTransfer = false});
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -42,7 +45,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   late bool _income = widget.income || widget.incomeData != null;
   String? _editingId;
   DateTime? _createdAt;
-  late bool _transfer = widget.transferData != null;
+  late bool _transfer = widget.transferData != null || widget.startAsTransfer;
   bool get _editing => widget.expenseId != null || widget.incomeData != null || widget.transferData != null;
   // One account selector (expense: Account, income: Received in); Transfer needs a From and a To.
   List<Account> _accounts = [];

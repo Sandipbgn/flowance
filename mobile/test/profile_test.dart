@@ -21,7 +21,6 @@ import 'package:flowance/models/budget_model.dart';
 import 'package:flowance/models/expense_model.dart';
 import 'package:flowance/screens/dashboard/dashboard_screen.dart';
 import 'package:flowance/screens/profile/my_profile_screen.dart';
-import 'package:flowance/screens/profile/profile_screen.dart';
 import 'package:flowance/screens/profile/profile_header.dart';
 import 'package:flowance/screens/profile/profile_stats.dart';
 import 'package:flowance/screens/profile/signed_in_devices_screen.dart';
@@ -258,16 +257,29 @@ void main() {
       expect(find.text('route ${AppRoutes.devices}'), findsOneWidget);
     });
 
-    testWidgets('Settings: compact profile row opens the profile; moved rows are gone', (t) async {
-      await t.pumpWidget(await _app(const ProfileScreen()));
+    testWidgets('App section: preferences rows navigate, appearance switches theme, about opens', (t) async {
+      _phone(t);
+      await t.pumpWidget(await _app(const MyProfileScreen()));
       await t.pumpAndSettle();
-      for (final gone in ['Edit profile', 'Change password', 'Export my data', 'Delete account and data', 'Sign out', 'App lock']) {
-        expect(find.text(gone), findsNothing, reason: gone);
+      Future<void> open(String label, String route) async {
+        await t.scrollUntilVisible(find.text(label), 200, scrollable: find.byType(Scrollable).first);
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+        expect(find.text('route $route'), findsOneWidget, reason: label);
+        t.state<NavigatorState>(find.byType(Navigator)).pop();
+        await t.pumpAndSettle();
       }
-      expect(find.text('Preferences'), findsOneWidget);
-      await t.tap(find.byKey(const ValueKey('settings_profile_row')));
+      await open('Preferences', AppRoutes.preferences);
+      await open('Categories', AppRoutes.manageCatalog);
+      await open('Notifications', AppRoutes.notifications);
+      await open('Sync', AppRoutes.syncStatus);
+      await t.scrollUntilVisible(find.text('Dark'), 200, scrollable: find.byType(Scrollable).first);
+      await t.tap(find.text('Dark'));
       await t.pumpAndSettle();
-      expect(find.text('route ${AppRoutes.me}'), findsOneWidget);
+      await t.scrollUntilVisible(find.text('About Flowance'), 200, scrollable: find.byType(Scrollable).first);
+      await t.tap(find.text('About Flowance'));
+      await t.pumpAndSettle();
+      expect(find.byType(AboutDialog), findsOneWidget);
     });
   });
 

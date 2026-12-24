@@ -9,9 +9,9 @@ import '../core/services/sync_service.dart';
 import 'budget/budget_overview_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'insights/insights_screen.dart';
-import 'profile/profile_screen.dart';
+import 'wallet/wallet_screen.dart';
 
-/// App shell: Home | Insight | (+) | Budget | Settings.
+/// App shell: Home | Insight | (+) | Budget | Wallet.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -59,9 +59,9 @@ class _HomeScreenState extends State<HomeScreen> {
       DashboardScreen(key: const ValueKey('home'), onSeeAll: () => _go(1)),
       const InsightsScreen(key: ValueKey('insight')),
       BudgetOverviewScreen(key: ValueKey('budget$_version')),
-      ProfileScreen(key: ValueKey('settings$_version')),
+      WalletScreen(key: ValueKey('wallet$_version')),
     ];
-    // Home and Settings draw their own top area; the other two get a plain title bar.
+    // Home and Wallet draw their own top area; the other two get a plain title bar.
     final PreferredSizeWidget? bar = _tab == 1 || _tab == 2
         ? AppBar(
             title: Text(_tab == 1 ? 'Insight' : 'Budget'),
@@ -101,8 +101,8 @@ class _HomeScreenState extends State<HomeScreen> {
           _NavItem(Icons.home_outlined, Icons.home_rounded, 'Home', _tab == 0, () => _go(0)),
           _NavItem(Icons.show_chart, Icons.show_chart, 'Insight', _tab == 1, () => _go(1)),
           const SizedBox(width: 76), // room for the docked +
-          _NavItem(Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, 'Budget', _tab == 2, () => _go(2)),
-          _NavItem(Icons.tune, Icons.tune, 'Settings', _tab == 3, () => _go(3)),
+          _NavItem(Icons.pie_chart_outline, Icons.pie_chart, 'Budget', _tab == 2, () => _go(2)),
+          _NavItem(Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, 'Wallet', _tab == 3, () => _go(3)),
         ]),
       ),
     ));
