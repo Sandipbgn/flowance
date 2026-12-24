@@ -11,7 +11,8 @@ import 'profile_stats.dart';
 const kMint = Color(0xFF7CF2C0);
 
 /// How far the stat tiles reach up into the hero.
-const kStatsOverlap = 36.0;
+// The tiles used to overlap the hero, but a Transform inside a sliver paints under the pinned bar and clipped them. 0 = they sit just below it.
+const kStatsOverlap = 0.0;
 const _ringSize = 96.0;
 
 /// Seven arcs, oldest first, today last (marked with a dot). [progress] 0..1 draws the filled arcs in once.
@@ -116,7 +117,7 @@ class ProfileHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final top = mq.padding.top;
-    final expanded = math.max(mq.size.height * 0.28, 228.0);
+    final expanded = math.max(mq.size.height * 0.22, 250.0);
     final name = user.fullName.trim();
     final initials = initialsOf(user.firstName, user.lastName);
     const white = TextStyle(color: Colors.white);

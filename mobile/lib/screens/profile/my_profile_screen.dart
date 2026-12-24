@@ -119,7 +119,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
         ProfileHero(user: user, stats: _stats, onEdit: _edit),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             // The tiles reach up kStatsOverlap px into the hero; the sliver is that much shorter.
             child: SizedBox(
               height: statsH - kStatsOverlap,
