@@ -11,6 +11,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/preferences_service.dart';
 import '../../models/user_model.dart';
 import '../../core/services/sync_service.dart';
+import '../../widgets/currency_change_sheet.dart';
 import '../../widgets/settings_widgets.dart';
 import '../../widgets/sync_chip.dart';
 import '../sync/sync_screen.dart' show syncSubtitle;
@@ -70,13 +71,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     _toast('Profile updated');
   }
 
-  Future<void> _currency() async {
-    final prefs = context.read<PreferencesService>();
-    final code = await showCurrencySheet(context, prefs.currency);
-    if (code == null || code == prefs.currency || !mounted) return;
-    final ok = await prefs.update({'currency': code});
-    if (mounted && !ok) _toast('Saved on this device. It will sync when you are back online.');
-  }
+  Future<void> _currency() => changeCurrencyFlow(context);
 
   Future<void> _export() async {
     if (_exporting) return;

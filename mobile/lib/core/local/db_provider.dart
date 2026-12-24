@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 import '../sync/outbox.dart';
+import 'currency_conversion.dart' show createCurrencySnapshotTables;
 import 'entity_specs.dart';
 
 class DBProvider {
@@ -25,7 +26,7 @@ class DBProvider {
   static Future<Database> Function()? opener;
 
   /// Schema version; [onCreate]/[onUpgrade] are public so tests can open a database the same way.
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   Future<Database> _initDB(String fileName) async {
     if (opener != null) return opener!();
@@ -122,6 +123,7 @@ class DBProvider {
     await _createV5Tables(db);
     await _addV6(db);
     await _addV7(db);
+    await createCurrencySnapshotTables(db);
   }
 
   /// v7: bill/image attachments. `localPath` is the FILE NAME inside <app support>/attachments (the container path
@@ -222,6 +224,9 @@ class DBProvider {
     }
     if (oldVersion < 7) {
       await _addV7(db);
+    }
+    if (oldVersion < 8) {
+      await createCurrencySnapshotTables(db); // v8: undo snapshot for currency conversion
     }
   }
 

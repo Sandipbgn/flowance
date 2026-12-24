@@ -20,7 +20,7 @@ Revisit when: per-account currencies are needed.
 
 ### D2. Currency
 - A. Per-transaction currency with FX rates. Needs a rate source, historical rates, conversion everywhere. Large, error-prone.
-- B. **Chosen: one display currency per user, chosen from a built-in list (code, symbol, decimals, name), no conversion.** Already stored as `preferences.currency`; server validates against the list; app formats with the symbol/decimals; changing it relabels, it does not convert (the screen says so).
+- B. **Chosen: one display currency per user, chosen from a built-in list (code, symbol, decimals, name), no conversion.** Already stored as `preferences.currency`; server validates against the list; app formats with the symbol/decimals; changing it opens a sheet: relabel only, or convert at a user-typed rate with preview and 24 h undo (see decisions/phase4-currency.md).
 - C. Free-text currency symbol. No validation, inconsistent formats.
 Why B: delivers "custom currency" with no external dependency. Revisit when: users track foreign-currency accounts.
 

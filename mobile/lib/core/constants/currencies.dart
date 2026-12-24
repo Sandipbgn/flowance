@@ -1,5 +1,5 @@
 /// Built-in currency list; identical to the server's `GET /meta/currencies` (DECISIONS D2).
-/// Changing currency relabels amounts, it never converts them.
+/// Choosing a currency only labels amounts; converting them is a separate, confirmed action (phase4-currency.md).
 class Currency {
   final String code, symbol, name;
   final int decimals;

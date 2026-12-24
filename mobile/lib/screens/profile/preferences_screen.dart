@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/services/reminder_service.dart';
 import '../../core/services/preferences_service.dart';
+import '../../widgets/currency_change_sheet.dart';
 import '../../widgets/settings_widgets.dart';
 import '../../widgets/ui.dart';
 
@@ -57,12 +58,7 @@ class PreferencesScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   InkWell(
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () async {
-                      final code = await showCurrencySheet(context, prefs.currency);
-                      if (code != null && code != prefs.currency && context.mounted) {
-                        _updatePreference(context, {'currency': code});
-                      }
-                    },
+                    onTap: () => changeCurrencyFlow(context),
                     child: InputDecorator(
                       decoration: const InputDecoration(labelText: 'Currency', prefixIcon: Icon(Icons.payments_outlined), suffixIcon: Icon(Icons.arrow_drop_down)),
                       child: Text('${prefs.currencyInfo.code} · ${prefs.currencyInfo.symbol} · ${prefs.currencyInfo.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -70,7 +66,7 @@ class PreferencesScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Preview: ${prefs.formatMoney(1234.50)}. Changing currency relabels your amounts, it does not convert them.',
+                    'Preview: ${prefs.formatMoney(1234.50)}. When you change currency you choose to keep your numbers or convert them at a rate you enter.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 16),

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:sqflite/sqflite.dart';
 import '../json_safe.dart';
+import '../local/currency_conversion.dart' show clearCurrencySnapshot;
 import '../local/db_provider.dart';
 import '../local/entity_specs.dart';
 import '../local/local_attachment_repository.dart';
@@ -505,6 +506,7 @@ class SyncEngine with WidgetsBindingObserver {
       }
       await t.delete('outbox');
       await t.delete('sync_state');
+      await clearCurrencySnapshot(t);
     });
     dataVersion.value++;
   }
