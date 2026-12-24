@@ -24,3 +24,13 @@ Covered: all 8 entities offline→server, second device pull (rows + account bal
 
 ## Test environment note
 The full server e2e suite is green on a fresh database; re-running it many times against the same database showed unrelated flaky failures (socket hang up in other specs), not seen on a fresh DB.
+
+## Production deploy notes (2026-12-24, server 2, /opt/flowance)
+
+- Backup first: `pg_dump -Fc` and a copy of the code dir on the host (kept in /home/ubuntu).
+- One deploy with `DB_SYNC=true` to create the new tables/columns, then back to `false`; SchemaGuard then boots cleanly on the existing schema.
+- Dockerfile bug found only by really building the image: `RUN mkdir /data/uploads` sat after `USER node`; moved before it.
+- No reverse proxy fronts :3200 (bound to 127.0.0.1, reached by SSH tunnel), so `TRUST_PROXY_HOPS=0` in the host .env; compose now passes it through (default 1 for a Caddy-in-front setup).
+- Hardened compose (read-only root fs, cap_drop) runs both containers healthy; `ENABLE_SWAGGER=true` was left as the owner had it.
+- Smoke test on the live stack: register, sync push (account + expense), pull, 401 without a token. Test user deleted afterwards.
+- Everyone has to log in again (old tokens are rejected by design).
