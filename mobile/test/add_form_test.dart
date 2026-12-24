@@ -90,6 +90,24 @@ void main() {
       return DateTime(n.year, n.month, n.day);
     }
 
+    for (final (name, size, scale) in [('small iPhone SE', const Size(320, 568), 1.0), ('iPhone 15 / Dynamic Island', const Size(393, 852), 1.0), ('Pro Max', const Size(430, 932), 1.0), ('large text', const Size(360, 640), 1.5), ('foldable inner', const Size(600, 900), 1.0)])
+      testWidgets('top bar: the mode switch is centred and nothing overflows ($name)', (t) async {
+        await pump(t, size: size, scale: scale);
+        expect(t.takeException(), isNull);
+        final mid = t.getCenter(find.text('Income')).dx;
+        expect((mid - size.width / 2).abs(), lessThan(1.0), reason: 'Income segment must sit on the screen centre');
+        // after saving one entry the right slot shows "1 added": the switch must not move
+        await t.tap(amount);
+        await t.enterText(amount, '5');
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Continue'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('added'), findsWidgets);
+        expect((t.getCenter(find.text('Income')).dx - size.width / 2).abs(), lessThan(1.0));
+        expect(t.takeException(), isNull);
+      });
+
     testWidgets('no keypad, no autofocus: the amount is one tappable field that opens the decimal keyboard', (t) async {
       await pump(t);
       expect(find.byIcon(Icons.backspace_outlined), findsNothing);

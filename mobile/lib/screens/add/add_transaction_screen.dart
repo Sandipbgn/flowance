@@ -605,33 +605,42 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 GradientHeader(
                   padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, 16),
                   child: Column(children: [
+                    // Three-part bar: equal side slots keep the mode switch exactly centred, whatever is on the sides.
                     Row(children: [
-                      _GlassButton(icon: Icons.chevron_left, label: 'Close', onTap: _close),
+                      SizedBox(width: _kBarSide, child: Align(alignment: Alignment.centerLeft, child: _GlassButton(icon: Icons.chevron_left, label: 'Close', onTap: _close))),
                       Expanded(
                         child: Center(
-                          child: _editing
-                              ? Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700))
-                              : Container(
-                                  width: 270,
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
-                                  child: Row(children: [
-                                    _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
-                                    _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
-                                    _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
-                                  ]),
-                                ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 300),
+                            child: _editing
+                                ? FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(_transfer ? 'Edit transfer' : (_income ? 'Edit income' : 'Edit expense'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                                  )
+                                : Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
+                                    child: Row(children: [
+                                      _Seg(label: 'Expense', on: !_transfer && !_income, onTap: () => _setMode(0)),
+                                      _Seg(label: 'Income', on: !_transfer && _income, onTap: () => _setMode(1)),
+                                      _Seg(label: 'Transfer', on: _transfer, onTap: () => _setMode(2)),
+                                    ]),
+                                  ),
+                          ),
                         ),
                       ),
                       SizedBox(
-                        width: 64,
-                        child: _added > 0
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                                decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
-                                child: Text('$_added added', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                              )
-                            : null,
+                        width: _kBarSide,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: _added > 0
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
+                                  child: FittedBox(fit: BoxFit.scaleDown, child: Text('$_added added', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+                                )
+                              : null,
+                        ),
                       ),
                     ]),
                     const SizedBox(height: 12),
@@ -752,6 +761,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     );
   }
 }
+
+/// Width of the left and right slots of the top bar (equal, so the middle is truly centred).
+const _kBarSide = 72.0;
 
 class _GlassButton extends StatelessWidget {
   final IconData icon;
