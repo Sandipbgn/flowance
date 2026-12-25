@@ -14,7 +14,7 @@ Future<Directory> _dir() async => voiceDirOverride != null ? await voiceDirOverr
 Future<String> newVoiceFilePath() async {
   final d = await _dir();
   await d.create(recursive: true);
-  return p.join(d.path, 'v_${DateTime.now().microsecondsSinceEpoch}.m4a');
+  return p.join(d.path, 'v_${DateTime.now().microsecondsSinceEpoch}.wav');
 }
 
 Future<void> deleteVoiceFile(String? path) async {
@@ -40,6 +40,11 @@ abstract class VoiceStore {
   /// The bytes of the finished recording, which is deleted in the same step (nothing stays on disk during the upload).
   Future<Uint8List?> takeBytes(String path);
   Future<void> delete(String? path);
+
+  /// Queue: keep a recording for a later upload. [read] does not delete; [paths] lists what is on disk (orphan cleanup).
+  Future<String> put(Uint8List bytes);
+  Future<Uint8List?> read(String path);
+  Future<List<String>> paths();
 }
 
 class DiskVoiceStore implements VoiceStore {
@@ -59,4 +64,29 @@ class DiskVoiceStore implements VoiceStore {
 
   @override
   Future<void> delete(String? path) => deleteVoiceFile(path);
+  @override
+  Future<String> put(Uint8List bytes) async {
+    final path = await newVoiceFilePath();
+    await File(path).writeAsBytes(bytes, flush: true);
+    return path;
+  }
+
+  @override
+  Future<Uint8List?> read(String path) async {
+    try {
+      return await File(path).readAsBytes();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<String>> paths() async {
+    try {
+      final d = await _dir();
+      return await d.exists() ? [for (final f in d.listSync()) if (f is File) f.path] : [];
+    } catch (_) {
+      return [];
+    }
+  }
 }

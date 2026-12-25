@@ -4,7 +4,7 @@ import '../../core/voice/voice_models.dart';
 import '../../core/voice/voice_recorder.dart';
 import '../../core/voice/voice_service.dart';
 
-enum CaptureStage { ready, askingPermission, denied, recording, recorded, uploading, error, done }
+enum CaptureStage { ready, askingPermission, denied, recording, recorded, uploading, error, queued, done }
 
 /// Everything the recorder sheet does, without any widget: permission, recording (with cap, minimum length, interruptions),
 /// upload (cancellable) and cleanup. The sheet only renders [stage]. The audio file is read into memory and deleted at once
@@ -30,6 +30,8 @@ class VoiceCaptureController extends ChangeNotifier {
   StreamSubscription<double>? _levelSub;
   StreamSubscription<void>? _intSub;
   Uint8List? _bytes;
+  DateTime _recordedAt = DateTime.now();
+  Duration _heard = Duration.zero;
   Completer<void>? _abort;
   bool _cancelled = false, _disposed = false;
 
@@ -65,6 +67,7 @@ class VoiceCaptureController extends ChangeNotifier {
       return _set(CaptureStage.ready);
     }
     elapsed = Duration.zero;
+    _recordedAt = DateTime.now();
     _timer = Timer.periodic(tick, (_) {
       elapsed += tick;
       if (elapsed.inSeconds >= maxSeconds) {
@@ -80,7 +83,7 @@ class VoiceCaptureController extends ChangeNotifier {
   Future<void> stop({bool interrupted = false, bool capReached = false}) async {
     if (stage != CaptureStage.recording) return;
     _timer?.cancel();
-    final heard = elapsed;
+    final heard = _heard = elapsed;
     final path = await _rec?.stop();
     await _releaseRecorder();
     if (heard.inSeconds < kVoiceMinSeconds) {
@@ -128,6 +131,17 @@ class VoiceCaptureController extends ChangeNotifier {
     } catch (e) {
       if (_cancelled || _disposed) return;
       error = mapVoiceError(e);
+      // Offline or a hiccup on the server: keep the recording and send it later (it is reviewed before anything is saved).
+      final q = service.queue;
+      if (error!.retryable && q != null) {
+        final kept = await q.enqueue(bytes, recordedAt: _recordedAt, duration: _heard);
+        if (_cancelled || _disposed) return;
+        if (kept) {
+          _bytes = null;
+          return _set(CaptureStage.queued);
+        }
+        error = const VoiceError(VoiceFailure.queueFull);
+      }
       if (!error!.retryable) _bytes = null;
       _set(CaptureStage.error);
     }

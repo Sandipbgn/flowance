@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 import '../sync/outbox.dart';
 import 'currency_conversion.dart' show createCurrencySnapshotTables;
 import 'entity_specs.dart';
+import 'tx_history.dart' show createTxHistoryTable;
 
 class DBProvider {
   static final DBProvider _instance = DBProvider._internal();
@@ -26,7 +27,7 @@ class DBProvider {
   static Future<Database> Function()? opener;
 
   /// Schema version; [onCreate]/[onUpgrade] are public so tests can open a database the same way.
-  static const schemaVersion = 8;
+  static const schemaVersion = 10;
 
   Future<Database> _initDB(String fileName) async {
     if (opener != null) return opener!();
@@ -124,6 +125,16 @@ class DBProvider {
     await _addV6(db);
     await _addV7(db);
     await createCurrencySnapshotTables(db);
+    await _addV9(db);
+    await createTxHistoryTable(db); // v10
+  }
+
+  /// v9: voice notes recorded offline (docs/decisions/phase6-voice-queue-history.md). `path` is the full path of the recording
+  /// while it exists (null once parsed); times are UTC ISO strings; `resultJson` holds the parsed drafts (not transactions).
+  static Future<void> _addV9(DatabaseExecutor db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS voice_notes (id TEXT PRIMARY KEY, path TEXT, recordedAt TEXT NOT NULL, '
+        "durationMs INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, "
+        'lastError TEXT, readyAt TEXT, resultJson TEXT, expiresAt TEXT)');
   }
 
   /// v7: bill/image attachments. `localPath` is the FILE NAME inside <app support>/attachments (the container path
@@ -227,6 +238,12 @@ class DBProvider {
     }
     if (oldVersion < 8) {
       await createCurrencySnapshotTables(db); // v8: undo snapshot for currency conversion
+    }
+    if (oldVersion < 9) {
+      await _addV9(db);
+    }
+    if (oldVersion < 10) {
+      await createTxHistoryTable(db); // v10: local change history (v9 = voice_notes, added separately)
     }
   }
 

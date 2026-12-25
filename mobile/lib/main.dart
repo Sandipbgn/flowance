@@ -30,7 +30,13 @@ import 'core/services/app_lock_service.dart';
 import 'core/services/reminder_service.dart';
 import 'core/services/export_service.dart' show deleteExportFiles;
 import 'core/services/secure_http.dart';
-import 'core/voice/voice_files.dart' show deleteVoiceFiles;
+import 'core/voice/voice_autosave.dart';
+import 'core/voice/voice_context.dart';
+import 'core/voice/voice_note.dart';
+import 'core/voice/voice_notify.dart';
+import 'core/voice/voice_queue.dart';
+import 'core/sync/connectivity.dart';
+import 'core/voice/voice_files.dart' show DiskVoiceStore;
 import 'core/voice/voice_recorder.dart' show SystemMicPermission;
 import 'core/voice/voice_service.dart';
 
@@ -50,8 +56,7 @@ void main() async {
   try {
     await deleteExportFiles();
   } catch (_) {}
-  // A recording left behind by a crash or a kill must not stay on the phone either.
-  await deleteVoiceFiles();
+  // A recording left behind by a crash or a kill is removed by the voice queue when it starts (it keeps the queued ones).
 
   // Initialize services. SecureHttp throws here (release only) if the API URL is not https.
   final secureHttp = SecureHttp();
@@ -69,6 +74,27 @@ void main() async {
   // Ensure local DB is initialized
   await DBProvider().database;
   final budgetRepository = LocalBudgetRepository();
+  final incomeRepository = LocalIncomeRepository(), transferRepository = LocalTransferRepository();
+  final accountRepository = LocalAccountRepository(), categoryRepository = LocalCategoryRepository();
+  final voiceQueue = VoiceQueue(
+    repo: LocalVoiceNoteRepository(),
+    store: const DiskVoiceStore(),
+    parse: voiceService.parse,
+    canRun: () => authService.isAuthenticated,
+    connectivity: PlusConnectivityHint(),
+    onReady: notifyVoiceReady,
+    // Dates are read relative to when the note was recorded, not when it is uploaded.
+    loadContext: (at) async => buildVoiceContext(
+      now: at,
+      currency: preferencesService.currency,
+      uiLanguage: WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+      categories: await categoryRepository.getCategories(),
+      accounts: await accountRepository.getAccounts(),
+    ),
+    autoSave: (n) => autoSaveVoiceNote(n, accounts: accountRepository, categories: categoryRepository, expenses: expenseRepository, incomes: incomeRepository, transfers: transferRepository),
+  );
+  voiceService.queue = voiceQueue;
+  voiceQueue.listen();
   final analyticsService = AnalyticsService();
   final savingGoalRepository = LocalSavingGoalRepository();
   // A successful sync means we are online: send any preference changes made offline.
@@ -87,6 +113,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => appLock),
         Provider(create: (_) => reminders),
         ChangeNotifierProvider(create: (_) => voiceService),
+        ChangeNotifierProvider<VoiceQueue>(create: (_) => voiceQueue),
         Provider(create: (_) => syncService),
         Provider<SyncEngine>(create: (_) => syncService.engine),
         Provider<IncomeRepository>(create: (_) => LocalIncomeRepository()),

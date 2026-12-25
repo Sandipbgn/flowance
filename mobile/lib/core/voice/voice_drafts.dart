@@ -1,3 +1,4 @@
+import 'package:uuid/uuid.dart';
 import '../../models/account_model.dart';
 import '../../models/expense_model.dart';
 import '../../models/income_model.dart';
@@ -128,7 +129,9 @@ Future<SaveOutcome> saveReviewItems(
   required ExpenseRepository expenses,
   required IncomeRepository incomes,
   required TransferRepository transfers,
+  String source = 'voice', // history tag; the auto-save path passes 'voice-auto'
 }) async {
+  final batchId = const Uuid().v4(); // one history batch per save, so it can be reverted as one
   final saved = <SavedRef>[], failed = <ReviewItem>[];
   String? lastAccount;
   for (final it in items) {
@@ -155,7 +158,7 @@ Future<SaveOutcome> saveReviewItems(
             accountId: it.accountId,
             createdAt: now,
             updatedAt: now,
-          ));
+          ), source: source, batchId: batchId);
           saved.add(SavedRef(VoiceKind.income, i.id));
           lastAccount = it.accountId ?? lastAccount;
         case VoiceKind.expense:
@@ -173,7 +176,7 @@ Future<SaveOutcome> saveReviewItems(
             accountId: it.accountId,
             createdAt: now,
             updatedAt: now,
-          ));
+          ), source: source, batchId: batchId);
           if (e == null) throw Exception('not saved');
           saved.add(SavedRef(VoiceKind.expense, e.id));
           lastAccount = it.accountId ?? lastAccount;

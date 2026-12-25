@@ -43,6 +43,25 @@ class VoiceDraft {
     this.warnings = const {},
   });
 
+  /// What [tryParse] reads back (a queued note keeps its drafts as JSON until the user reviews it).
+  Json toJson() => {
+        'ref': ref,
+        'kind': kind.name,
+        'amount': amount,
+        'currencyMentioned': currencyMentioned,
+        'category': category,
+        'suggestedNewCategory': suggestedNewCategory,
+        'account': account,
+        'toAccount': toAccount,
+        'date': date == null ? null : '${date!.year.toString().padLeft(4, '0')}-${date!.month.toString().padLeft(2, '0')}-${date!.day.toString().padLeft(2, '0')}',
+        'dateText': dateText,
+        'dateCalendar': dateCalendar,
+        'dateBs': dateBs,
+        'note': note,
+        'confidence': confidence,
+        'warnings': warnings.toList(),
+      };
+
   /// Null when the object is not usable at all (unknown kind). Strings are capped; the amount must be finite and positive
   /// or it is dropped to 0 and flagged AMOUNT_UNCLEAR so the user has to fix it.
   static VoiceDraft? tryParse(Json j, int index) {
@@ -93,6 +112,8 @@ class VoiceResult {
   final List<String> languages, warnings;
   final List<VoiceDraft> drafts;
   const VoiceResult({required this.transcript, this.languages = const [], this.warnings = const [], this.drafts = const []});
+
+  Json toJson() => {'transcript': transcript, 'languages': languages, 'warnings': warnings, 'drafts': [for (final d in drafts) d.toJson()]};
 
   factory VoiceResult.fromJson(Json j) {
     final raw = j['drafts'] is List ? j['drafts'] as List : const [];

@@ -5,6 +5,7 @@ import 'package:flowance/core/services/auth_service.dart';
 import 'package:flowance/core/services/finance_api.dart';
 import 'package:flowance/core/voice/voice_files.dart';
 import 'package:flowance/core/voice/voice_models.dart';
+import 'package:flowance/core/voice/voice_note.dart';
 import 'package:flowance/core/voice/voice_recorder.dart';
 import 'package:flowance/core/voice/voice_service.dart';
 
@@ -68,6 +69,29 @@ class MemStore implements VoiceStore {
   Future<Uint8List?> takeBytes(String path) async => files.remove(path);
   @override
   Future<void> delete(String? path) async => files.remove(path);
+  @override
+  Future<String> put(Uint8List bytes) async {
+    final p = 'mem/${_n++}.wav';
+    files[p] = bytes;
+    return p;
+  }
+
+  @override
+  Future<Uint8List?> read(String path) async => files[path];
+  @override
+  Future<List<String>> paths() async => files.keys.toList();
+}
+
+class MemVoiceNotes implements VoiceNoteRepository {
+  final rows = <String, VoiceNote>{};
+  @override
+  Future<List<VoiceNote>> all() async => (rows.values.toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)));
+  @override
+  Future<void> put(VoiceNote n) async => rows[n.id] = n;
+  @override
+  Future<void> delete(String id) async => rows.remove(id);
+  @override
+  Future<void> clear() async => rows.clear();
 }
 
 class FakeVoiceApi extends FinanceApi {

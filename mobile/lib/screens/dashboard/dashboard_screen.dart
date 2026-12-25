@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../voice/voice_inbox.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/repositories/account_repository.dart';
 import '../../core/repositories/budget_repository.dart';
@@ -285,6 +286,7 @@ class _DashboardScreenState extends State<DashboardScreen> with LocalDataRefresh
               _emptyOrSettingUp(theme),
               const SizedBox(height: 16),
             ],
+            const VoiceInboxBanner(),
             _accountsCard(prefs, theme),
             const SizedBox(height: 16),
             FlowCard(

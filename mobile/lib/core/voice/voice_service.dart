@@ -6,29 +6,36 @@ import '../services/finance_api.dart';
 import '../services/secure_http.dart' show ApiException;
 import 'voice_files.dart' show VoiceStore, DiskVoiceStore;
 import 'voice_models.dart';
+import 'voice_queue.dart';
 import 'voice_recorder.dart';
 
 const kVoiceConsentKey = 'voice_consent'; // bool; absent = never asked. Removed on logout with the other account caches.
+const kVoiceStatusKey = 'voice_status'; // last answer of GET /voice/status, so the mic is still there when the app starts offline
 const kVoiceMaxSeconds = 180;
 const kVoiceMinSeconds = 1;
 
 /// Why a voice request failed, in the words the screen needs.
-enum VoiceFailure { offline, rateLimited, disabled, tooLarge, badAudio, providerError, timeout, other }
+enum VoiceFailure { queueFull, offline, rateLimited, disabled, tooLarge, badAudio, badOutput, silent, busy, providerError, timeout, other }
 
 class VoiceError implements Exception {
   final VoiceFailure kind;
   final Duration? retryAfter;
   const VoiceError(this.kind, {this.retryAfter});
 
-  bool get retryable => kind == VoiceFailure.offline || kind == VoiceFailure.rateLimited || kind == VoiceFailure.providerError || kind == VoiceFailure.timeout || kind == VoiceFailure.other;
+  /// "Try again" is offered only for these; a full queue is not one (the user has to wait for the others to be sent).
+  bool get retryable => kind == VoiceFailure.offline || kind == VoiceFailure.rateLimited || kind == VoiceFailure.busy || kind == VoiceFailure.providerError || kind == VoiceFailure.timeout || kind == VoiceFailure.other;
 
   /// Plain language, never shows server text (it can contain anything).
   String get message => switch (kind) {
+        VoiceFailure.queueFull => 'You already have 20 voice notes waiting to be sent. Please wait until some are processed.',
         VoiceFailure.offline => 'Voice notes need an internet connection. Your recording is not saved.',
         VoiceFailure.rateLimited => 'You have sent a lot of voice notes. Please wait a minute and try again.',
         VoiceFailure.disabled => 'Voice entry is not available right now.',
         VoiceFailure.tooLarge => 'That recording is too long to send. Please record a shorter note.',
         VoiceFailure.badAudio => 'We could not read that recording. Please try again.',
+        VoiceFailure.badOutput => 'We could not understand that recording. Please try again.',
+        VoiceFailure.silent => 'We could not hear anything. Please try again, closer to the microphone.',
+        VoiceFailure.busy => 'Voice entry is busy right now. Please try again in a minute.',
         VoiceFailure.providerError => 'The voice service had a problem. Please try again.',
         VoiceFailure.timeout => 'This took too long. Please try again.',
         VoiceFailure.other => 'Something went wrong. Please try again.',
@@ -41,6 +48,9 @@ VoiceError mapVoiceError(Object e) {
     if (e.status == 429) return VoiceError(VoiceFailure.rateLimited, retryAfter: e.retryAfter);
     if (e.status == 413 || e.code == 'VOICE_TOO_LARGE') return const VoiceError(VoiceFailure.tooLarge);
     if (e.status == 400 && e.code == 'VOICE_BAD_AUDIO') return const VoiceError(VoiceFailure.badAudio);
+    if (e.status == 422 && e.code == 'VOICE_BAD_OUTPUT') return const VoiceError(VoiceFailure.badOutput);
+    if (e.status == 422 && e.code == 'VOICE_SILENT') return const VoiceError(VoiceFailure.silent);
+    if (e.status == 503 && e.code == 'VOICE_BUSY') return VoiceError(VoiceFailure.busy, retryAfter: e.retryAfter);
     if (e.status == 503 && e.code == 'VOICE_DISABLED') return const VoiceError(VoiceFailure.disabled);
     if (e.status == 504 || e.code == 'VOICE_TIMEOUT') return const VoiceError(VoiceFailure.timeout);
     if (e.status == 503 || e.code == 'VOICE_PROVIDER_ERROR') return const VoiceError(VoiceFailure.providerError);
@@ -78,6 +88,9 @@ class VoiceService extends ChangeNotifier {
 
   bool consent = false;
 
+  /// Notes that could not be sent; set once at start-up (the queue itself sends through [parse]).
+  VoiceQueue? queue;
+
   /// Reads the cached status again after [okTtl] / [failTtl]; concurrent calls share one request.
   Future<void> refresh({bool force = false}) {
     final at = _checkedAt;
@@ -87,16 +100,37 @@ class VoiceService extends ChangeNotifier {
 
   Future<void> _fetch() async {
     VoiceStatus? s;
+    var offline = false;
     try {
       s = await _api.voiceStatus();
-    } catch (_) {
-      s = null; // offline, 401, 404 on an old server: no mic, no noise
+      _remember(s);
+    } catch (e) {
+      s = null; // 401, 404 on an old server: no mic, no noise
+      offline = e is! ApiException;
     }
+    // No network: keep the last known answer (also across restarts), so a voice note can still be recorded and queued.
+    if (s == null && offline) s = status ?? await _recalled();
     final was = available;
     status = s;
     _checkedAt = _clock();
     _ttl = s == null ? failTtl : okTtl;
     if (was != available) notifyListeners();
+  }
+
+  void _remember(VoiceStatus s) async {
+    try {
+      await (await SharedPreferences.getInstance()).setString(kVoiceStatusKey, '${s.enabled}|${s.maxSeconds}|${s.maxBytes}');
+    } catch (_) {}
+  }
+
+  Future<VoiceStatus?> _recalled() async {
+    try {
+      final v = (await SharedPreferences.getInstance()).getString(kVoiceStatusKey)?.split('|');
+      if (v == null || v.length != 3) return null;
+      return VoiceStatus(enabled: v[0] == 'true', maxSeconds: int.parse(v[1]).clamp(10, 600), maxBytes: int.parse(v[2]));
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The server answered 503 VOICE_DISABLED mid-flow.

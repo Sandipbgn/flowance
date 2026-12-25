@@ -194,6 +194,13 @@ void main() {
       expect(k(ApiException(413, 'x', code: 'VOICE_TOO_LARGE')), VoiceFailure.tooLarge);
       expect(k(ApiException(400, 'x', code: 'VOICE_BAD_AUDIO')), VoiceFailure.badAudio);
       expect(k(ApiException(503, 'x', code: 'VOICE_DISABLED')), VoiceFailure.disabled);
+      expect(k(ApiException(422, 'x', code: 'VOICE_BAD_OUTPUT')), VoiceFailure.badOutput);
+      expect(k(ApiException(422, 'x', code: 'VOICE_SILENT')), VoiceFailure.silent);
+      expect(k(ApiException(503, 'x', code: 'VOICE_BUSY', retryAfter: const Duration(seconds: 30))), VoiceFailure.busy);
+      expect(mapVoiceError(ApiException(503, 'x', code: 'VOICE_BUSY', retryAfter: const Duration(seconds: 30))).retryAfter, const Duration(seconds: 30));
+      expect(const VoiceError(VoiceFailure.busy).retryable, isTrue);
+      expect(const VoiceError(VoiceFailure.badOutput).retryable, isFalse); // the user records again, nothing is kept
+      expect(const VoiceError(VoiceFailure.silent).retryable, isFalse);
       expect(k(ApiException(503, 'x', code: 'VOICE_PROVIDER_ERROR')), VoiceFailure.providerError);
       expect(k(ApiException(504, 'x', code: 'VOICE_TIMEOUT')), VoiceFailure.timeout);
       expect(k(TimeoutException('t')), VoiceFailure.timeout);
@@ -343,7 +350,7 @@ void main() {
         await tmp.delete(recursive: true);
       });
       final a = await newVoiceFilePath(), b = await newVoiceFilePath();
-      expect(a, endsWith('.m4a'));
+      expect(a, endsWith('.wav'));
       expect(a, isNot(b));
       await File(a).writeAsBytes([1, 2]);
       await File(b).writeAsBytes([3]);
@@ -368,16 +375,16 @@ class _Numbered extends FakeExpenses {
   final String Function() next;
   _Numbered(this.inner, this.next);
   @override
-  Future<Expense?> createExpense(Expense e) async {
+  Future<Expense?> createExpense(Expense e, {String source = 'manual', String? batchId}) async {
     final withId = Expense(id: next(), amount: e.amount, description: e.description, category: e.category, customCategory: e.customCategory, date: e.date, paymentMethod: e.paymentMethod, note: e.note, accountId: e.accountId, createdAt: e.createdAt, updatedAt: e.updatedAt);
     return inner.createExpense(withId);
   }
 
   @override
-  Future<bool> deleteExpense(String id) => inner.deleteExpense(id);
+  Future<bool> deleteExpense(String id, {String source = 'manual', String? batchId}) => inner.deleteExpense(id);
 }
 
 class _FailingIncomes extends FakeIncomes {
   @override
-  Future<Income> createIncome(Income i) async => throw Exception('disk full');
+  Future<Income> createIncome(Income i, {String source = 'manual', String? batchId}) async => throw Exception('disk full');
 }

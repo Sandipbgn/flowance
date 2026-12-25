@@ -7,6 +7,7 @@ import '../core/services/auth_service.dart';
 import '../core/services/preferences_service.dart';
 import '../core/services/reminder_service.dart';
 import '../core/services/sync_service.dart';
+import '../core/voice/voice_queue.dart';
 import '../core/voice/voice_service.dart';
 import 'voice/voice_entry.dart';
 import 'budget/budget_overview_screen.dart';
@@ -45,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Re-schedules the 8 pm reminder on each launch (no permission prompt here).
     reminders.apply(prefs.summaryReminders);
     context.read<SyncService>().sync();
+    context.read<VoiceQueue?>()?.activate(); // send waiting voice notes, save the ones whose review time is over
   }
 
   // Switching tabs never waits for the network: every tab reads the local database.

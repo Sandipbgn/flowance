@@ -225,6 +225,16 @@ class _VoiceRecorderSheetState extends State<VoiceRecorderSheet> with WidgetsBin
             }, child: const Text('Record again'))),
           TextButton(key: const ValueKey('voice_cancel'), onPressed: _close, child: const Text('Close')),
         ];
+      case CaptureStage.queued:
+        return [
+          const Icon(Icons.cloud_upload_outlined, size: 44, color: AppTheme.indigo),
+          const SizedBox(height: 12),
+          Text('Saved. We will process it when you are back online', key: const ValueKey('voice_queued'), textAlign: TextAlign.center, style: t.titleMedium),
+          const SizedBox(height: 6),
+          Text('We will ask you to check it before anything is added.', textAlign: TextAlign.center, style: t.bodySmall),
+          const SizedBox(height: 16),
+          SizedBox(width: double.infinity, child: ElevatedButton(key: const ValueKey('voice_queued_ok'), onPressed: _close, child: const Text('Done'))),
+        ];
       case CaptureStage.done:
         return const [SizedBox(height: 80)];
     }

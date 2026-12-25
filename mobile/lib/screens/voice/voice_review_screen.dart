@@ -16,6 +16,17 @@ import '../../widgets/ui.dart';
 import '../add/add_form_logic.dart' show orderedCategoryNames;
 import '../add/add_transaction_screen.dart';
 
+/// Header of the review screen for a note that was recorded while offline.
+String offlineHeader(DateTime recordedAt) => 'You recorded this on ${fmtVoiceMoment(recordedAt)} while offline.';
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// "25 Dec, 6:36 pm"
+String fmtVoiceMoment(DateTime t) {
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '${t.day} ${_months[t.month - 1]}, $h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'am' : 'pm'}';
+}
+
 /// One plain-language line per warning code (the server's codes are never shown).
 String warningText(String code, ReviewItem it) => switch (code) {
       'DATE_GUESSED' => 'Day only, month guessed. Check the date.',
@@ -37,7 +48,13 @@ String globalWarningText(String code) => switch (code) {
 /// bar is pressed, and only ticked, valid cards are saved.
 class VoiceReviewScreen extends StatefulWidget {
   final VoiceResult result;
-  const VoiceReviewScreen({super.key, required this.result});
+
+  /// Set for a note that was recorded earlier (offline): dates are read relative to this moment and the header says so.
+  final DateTime? recordedAt;
+
+  /// Called with the draft refs that were saved when a save only partly worked, so the inbox does not save them again.
+  final void Function(Set<String> refs)? onPartialSave;
+  const VoiceReviewScreen({super.key, required this.result, this.recordedAt, this.onPartialSave});
 
   @override
   State<VoiceReviewScreen> createState() => _VoiceReviewScreenState();
@@ -71,7 +88,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     } catch (_) {}
     final last = await lastUsedAccountId();
     if (!mounted) return;
-    final n = DateTime.now();
+    final n = widget.recordedAt ?? DateTime.now();
     setState(() {
       _accounts = accounts;
       _expenseCats = exp;
@@ -165,6 +182,9 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
     setState(() => _saving = true);
     final out = await saveReviewItems(_items, accounts: _accounts, expenses: expenses, incomes: incomes, transfers: transfers);
     _saved.addAll(out.saved);
+    if (out.failed.isNotEmpty && out.saved.isNotEmpty) {
+      widget.onPartialSave?.call({for (final i in _items) if (i.checked && i.valid && !out.failed.contains(i)) i.id});
+    }
     if (!mounted) return;
     if (out.failed.isNotEmpty) {
       setState(() {
@@ -234,6 +254,10 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                 children: [
+                  if (widget.recordedAt != null) ...[
+                    Text(offlineHeader(widget.recordedAt!), key: const ValueKey('offline_header'), style: t.titleSmall),
+                    const SizedBox(height: 6),
+                  ],
                   Text('Nothing is saved until you tap Save. Tap a card to change anything.', style: t.bodyMedium),
                   const SizedBox(height: 12),
                   for (final w in r.warnings)

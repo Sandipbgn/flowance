@@ -5,7 +5,7 @@ import 'package:record/record.dart';
 
 /// The microphone, behind an interface so tests never touch hardware.
 abstract class VoiceRecorder {
-  /// Starts writing an AAC (m4a) file at [path].
+  /// Starts writing a 16 kHz mono WAV file (the phone's AAC output was rejected by Gemini as corrupt; see docs/decisions/phase5-voice-mobile.md) at [path].
   Future<void> start(String path);
 
   /// Stops and returns the file path (null when nothing was recorded).
@@ -67,7 +67,7 @@ class RecordPackageRecorder implements VoiceRecorder {
   @override
   Future<void> start(String path) async {
     await _rec.start(
-      const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 16000, numChannels: 1, noiseSuppress: true),
+      const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1, noiseSuppress: true),
       path: path,
     );
     // dBFS (-160..0) -> 0..1, quiet room about 0.1, speech 0.5 and up.
