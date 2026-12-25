@@ -60,9 +60,14 @@ services:
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # Voice transactions: empty GEMINI_API_KEY = feature off.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      VOICE_MODEL: ${VOICE_MODEL:-gemini-2.5-flash}
+      VOICE_MODEL: ${VOICE_MODEL:-gemini-3.5-flash}
       VOICE_MAX_SECONDS: ${VOICE_MAX_SECONDS:-180}
       VOICE_MAX_BYTES: ${VOICE_MAX_BYTES:-6291456}
+      VOICE_RATE_PER_MIN: ${VOICE_RATE_PER_MIN:-10}
+      VOICE_RATE_PER_HOUR: ${VOICE_RATE_PER_HOUR:-60}
+      VOICE_RATE_PER_DAY: ${VOICE_RATE_PER_DAY:-100}
+      VOICE_MAX_CONCURRENT: ${VOICE_MAX_CONCURRENT:-4}
+      VOICE_DAILY_BUDGET: ${VOICE_DAILY_BUDGET:-2000}
     volumes:
       - flowance_uploads:/data/uploads
     # The image HEALTHCHECK (GET /health) applies here.

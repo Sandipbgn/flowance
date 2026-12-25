@@ -24,7 +24,7 @@ const MAX_RAW = 60;
 const MAX_AMOUNT = 1e9;
 const MAX_NOTE = 200;
 const MAX_NAME = 60;
-const MAX_TRANSCRIPT = 20_000;
+export const MAX_TRANSCRIPT = 20_000;
 
 // ---------- small sanitisers ----------
 
@@ -327,6 +327,7 @@ export function sanitise(raw: RawVoiceOutput, ctx: VoiceContext): VoiceResult {
 
     warn(w, rd.guessed, 'DATE_GUESSED');
     warn(w, t.amountUnclear === true, 'AMOUNT_UNCLEAR');
+    warn(w, t.amountNotInTranscript === true, 'AMOUNT_NOT_IN_TRANSCRIPT'); // set only by voice.guard.ts
     warn(w, t.fundedByPrevious === true, 'FUNDED_BY_PREVIOUS');
     warn(w, currencyMentioned !== null, 'CURRENCY_MENTIONED');
 
@@ -349,9 +350,12 @@ export function sanitise(raw: RawVoiceOutput, ctx: VoiceContext): VoiceResult {
       dateBs: rd.dateBs,
       note: cleanText(t.note, MAX_NOTE),
       confidence:
-        conf === null
-          ? 0.5
-          : Math.round(Math.min(1, Math.max(0, conf)) * 100) / 100,
+        Math.min(
+          t.amountNotInTranscript === true ? 0.5 : 1,
+          conf === null
+            ? 0.5
+            : Math.round(Math.min(1, Math.max(0, conf)) * 100) / 100,
+        ),
       warnings: w,
     });
   }

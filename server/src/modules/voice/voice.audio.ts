@@ -119,3 +119,73 @@ function mp4(b: Buffer, start = 0, end = b.length, depth = 0): number | null {
   }
   return null;
 }
+
+export const MIN_SECONDS = 0.7;
+// 16-bit full scale is 32768. A clip whose loudest sample is below ~-40 dBFS, or whose RMS is below ~-62 dBFS, is a dead mic.
+// Calibration knobs: real speech peaks at thousands even when quiet; a quiet room's noise floor has RMS of tens.
+export const SILENT_PEAK = 300;
+export const SILENT_RMS = 25;
+
+/**
+ * Declared sizes must agree with the bytes we got: a WAV whose RIFF/data size claims more than was uploaded (truncated or forged),
+ * or an MP4 whose first box is not a plausible `ftyp`. Size 0 / 0xFFFFFFFF = "streamed, unknown" and is accepted.
+ */
+export function containerConsistent(b: Buffer, kind: AudioKind): boolean {
+  try {
+    if (kind === 'mp4') {
+      const size = b.readUInt32BE(0);
+      return size >= 8 && size <= Math.min(b.length, 4096);
+    }
+    if (kind !== 'wav') return true;
+    const unknown = (n: number) => n === 0 || n === 0xffffffff;
+    const riff = b.readUInt32LE(4);
+    if (!unknown(riff) && riff + 8 > b.length) return false;
+    for (let p = 12; p + 8 <= b.length; ) {
+      const size = b.readUInt32LE(p + 4);
+      if (b.toString('latin1', p, p + 4) === 'data')
+        return unknown(size) || p + 8 + size <= b.length;
+      p += 8 + size + (size & 1);
+    }
+    return false; // no data chunk
+  } catch {
+    return false;
+  }
+}
+
+/** Peak and RMS (0..32768 scale) of a PCM 16-bit WAV; null for anything else (compressed formats are not decoded here). */
+export function pcmLevel(b: Buffer): { peak: number; rms: number } | null {
+  try {
+    let bits = 0;
+    let fmtTag = 0;
+    for (let p = 12; p + 8 <= b.length; ) {
+      const id = b.toString('latin1', p, p + 4);
+      const size = b.readUInt32LE(p + 4);
+      if (id === 'fmt ' && p + 24 <= b.length) {
+        fmtTag = b.readUInt16LE(p + 8);
+        bits = b.readUInt16LE(p + 22);
+      }
+      if (id === 'data') {
+        if (fmtTag !== 1 || bits !== 16) return null;
+        const start = p + 8;
+        const end =
+          size === 0xffffffff || size === 0 || start + size > b.length
+            ? b.length
+            : start + size;
+        let peak = 0;
+        let sum = 0;
+        let n = 0;
+        for (let i = start; i + 2 <= end; i += 2, n++) {
+          const v = b.readInt16LE(i);
+          const a = v < 0 ? -v : v;
+          if (a > peak) peak = a;
+          sum += v * v;
+        }
+        return n ? { peak, rms: Math.sqrt(sum / n) } : { peak: 0, rms: 0 };
+      }
+      p += 8 + size + (size & 1);
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}

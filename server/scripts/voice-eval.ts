@@ -1,6 +1,6 @@
 /**
  * Manual eval of the voice pipeline on one audio file.
- *   GEMINI_API_KEY=... npm run voice:eval -- path/to/memo.m4a [--today 2026-12-25] [--model gemini-2.5-flash]
+ *   GEMINI_API_KEY=... npm run voice:eval -- path/to/memo.m4a [--today 2026-12-25] [--model gemini-3.5-flash]
  *   npm run voice:eval -- path/to/memo.m4a --fake        (no key, no network: canned provider output, checks wiring only)
  * Prints transcript + drafts (your own audio, your own terminal). Never prints the key.
  */
@@ -32,7 +32,7 @@ async function main() {
   if (!kind) throw new Error('not a recognised audio file (magic bytes)');
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!flag('fake') && !key) throw new Error('set GEMINI_API_KEY, or pass --fake');
-  const parser: VoiceParser = flag('fake') ? FAKE : new GeminiVoiceParser(key!, opt('model') || process.env.VOICE_MODEL || 'gemini-2.5-flash');
+  const parser: VoiceParser = flag('fake') ? FAKE : new GeminiVoiceParser(key!, opt('model') || process.env.VOICE_MODEL || 'gemini-3.5-flash');
   const context: VoiceContext = {
     today: opt('today') || new Date().toISOString().slice(0, 10),
     tzOffsetMinutes: 345,

@@ -4,6 +4,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { coded } from '../../common/coded-exception';
+import { VoiceBadOutput } from './voice.guard';
+import { busy } from './voice.gate';
 import { contextMessage, VOICE_SYSTEM_PROMPT } from './voice.prompt';
 import { ParseInput, RawVoiceOutput, VoiceParser } from './voice.types';
 
@@ -60,18 +62,32 @@ export const RESPONSE_SCHEMA = {
   required: ['transcript', 'languages', 'noisy', 'transactions'],
 };
 
-export const providerError = () =>
-  coded(
-    ServiceUnavailableException,
-    'VOICE_PROVIDER_ERROR',
-    'Voice service is temporarily unavailable, try again',
+/** What went wrong at the provider; the service decides retry (server, timeout only) and breaker accounting from it. */
+export type ProviderKind = 'server' | 'client' | 'timeout' | 'quota';
+export const kindOf = (e: unknown): ProviderKind | undefined => (e as any)?.providerKind;
+const tag = <T extends object>(e: T, k: ProviderKind): T => Object.assign(e, { providerKind: k });
+
+export const providerError = (kind: ProviderKind = 'server') =>
+  tag(
+    coded(
+      ServiceUnavailableException,
+      'VOICE_PROVIDER_ERROR',
+      'Voice service is temporarily unavailable, try again',
+    ),
+    kind,
   );
 export const providerTimeout = () =>
-  coded(
-    GatewayTimeoutException,
-    'VOICE_TIMEOUT',
-    'Voice service took too long, try again with a shorter recording',
+  tag(
+    coded(
+      GatewayTimeoutException,
+      'VOICE_TIMEOUT',
+      'Voice service took too long, try again with a shorter recording',
+    ),
+    'timeout',
   );
+/** Provider 429 = our quota is exhausted: VOICE_BUSY (Retry-After from the provider when it sends a sane one). */
+export const providerQuota = (retryAfter?: number) =>
+  tag(busy(retryAfter && retryAfter >= 1 && retryAfter <= 600 ? retryAfter : 60), 'quota');
 
 /**
  * Gemini REST (generateContent). The key travels only in the x-goog-api-key header; provider bodies are never logged or returned
@@ -105,6 +121,7 @@ export class GeminiVoiceParser implements VoiceParser {
         responseMimeType: 'application/json',
         responseSchema: RESPONSE_SCHEMA,
         maxOutputTokens: 8192,
+        ...(process.env.VOICE_THINKING ? { thinkingConfig: { thinkingLevel: process.env.VOICE_THINKING } } : {}),
       },
     };
     const ctl = new AbortController();
@@ -124,15 +141,18 @@ export class GeminiVoiceParser implements VoiceParser {
         },
       );
       if (!res.ok) {
-        this.log.warn(`provider answered HTTP ${res.status}`);
-        res.body?.cancel().catch(() => undefined);
-        throw providerError();
+        // provider error text (never the request/audio); capped. Gemini's error.message is a diagnostic string.
+        const why = await Promise.resolve().then(() => res.json()).then((j: any) => String(j?.error?.message ?? '').slice(0, 200), () => '');
+        this.log.warn(`provider answered HTTP ${res.status} ${why}`);
+        if (res.status === 429) throw providerQuota(Number(res.headers?.get?.('retry-after')));
+        throw providerError(res.status >= 500 ? 'server' : 'client');
       }
       return this.extract(await res.json());
     } catch (e) {
       if (
         e instanceof ServiceUnavailableException ||
-        e instanceof GatewayTimeoutException
+        e instanceof GatewayTimeoutException ||
+        e instanceof VoiceBadOutput
       )
         throw e;
       if (ctl.signal.aborted) throw providerTimeout();
@@ -143,29 +163,35 @@ export class GeminiVoiceParser implements VoiceParser {
     }
   }
 
+  /** Malformed / empty / blocked / truncated output is VoiceBadOutput (the guard's family), never a provider error. */
   private extract(j: any): RawVoiceOutput {
     const cand = j?.candidates?.[0];
+    const finish = String(cand?.finishReason ?? '').slice(0, 30);
+    const blocked = !!j?.promptFeedback?.blockReason;
     const text = (cand?.content?.parts ?? [])
       .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
       .join('');
     if (!text) {
-      this.log.warn(
-        `provider returned no content (blocked=${j?.promptFeedback?.blockReason ? 'yes' : 'no'}, finish=${String(cand?.finishReason ?? '-').slice(0, 30)})`,
-      );
-      throw providerError();
+      this.log.warn(`provider returned no content (blocked=${blocked ? 'yes' : 'no'}, finish=${finish || '-'})`);
+      throw new VoiceBadOutput(blocked ? 'blocked' : 'empty', !blocked);
     }
     let out: RawVoiceOutput;
     try {
       out = JSON.parse(text);
     } catch {
-      this.log.warn(
-        `provider returned invalid JSON (finish=${String(cand?.finishReason ?? '-').slice(0, 30)})`,
-      );
-      throw providerError();
+      this.log.warn(`provider returned invalid JSON (finish=${finish || '-'})`);
+      throw new VoiceBadOutput(finish === 'MAX_TOKENS' ? 'truncated' : 'malformed');
     }
     if (!out || typeof out !== 'object' || Array.isArray(out))
-      throw providerError();
-    if (cand?.finishReason === 'MAX_TOKENS') out.truncated = true;
+      throw new VoiceBadOutput('structure');
+    if (finish === 'MAX_TOKENS') out.truncated = true;
+    const u = j?.usageMetadata;
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    out.meta = {
+      finishReason: finish || undefined,
+      blocked,
+      usage: u ? { prompt: n(u.promptTokenCount), output: n(u.candidatesTokenCount), total: n(u.totalTokenCount) } : undefined,
+    };
     return out;
   }
 }

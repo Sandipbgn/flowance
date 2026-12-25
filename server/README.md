@@ -84,15 +84,20 @@ Set `NODE_ENV=production` and these environment variables (see `docker-compose.p
 | `DB_SYNC` | no | Schema auto-sync is **off** in production. Set `DB_SYNC=true` for the one deploy that changes entities, then set it back to `false`. |
 | `TRUST_PROXY_HOPS` | no | Reverse-proxy hops in front of the API (see `src/common/security/trust-proxy.ts`). |
 | `GEMINI_API_KEY` | no | Turns on voice transactions (`/voice/*`). Absent = feature off (`GET /voice/status` says `enabled:false`, `POST /voice/parse` is a 503). Audio is sent to Google's Gemini API. Never logged. |
-| `VOICE_MODEL` | no | Gemini model id, default `gemini-2.5-flash`. |
+| `VOICE_MODEL` | no | Gemini model id, default `gemini-3.5-flash`. |
 | `VOICE_MAX_SECONDS`, `VOICE_MAX_BYTES` | no | Recording caps, default 180 s / 6 MiB (6291456). |
+| `VOICE_RATE_PER_MIN`, `VOICE_RATE_PER_HOUR`, `VOICE_RATE_PER_DAY` | no | Per-user limits on `/voice/parse`, default 10 / 60 / 100 (integers 1-100000). Every attempt counts. Over it: `429` + `Retry-After`. |
+| `VOICE_MAX_CONCURRENT` | no | Provider calls in flight at once (whole server), default 4 (1-100). Over it: `503 VOICE_BUSY` + `Retry-After`. |
+| `VOICE_DAILY_BUDGET` | no | Provider requests per UTC day (whole server), default 2000 (1-1000000), a cost kill-switch. Spent: `503 VOICE_BUSY` until the next UTC day. |
 | `BIND` | no | Host interface for the API port. Default `127.0.0.1`: put a TLS reverse proxy in front. |
 
 Sessions: `POST /auth/logout` and a password change revoke every access and refresh token of that user. Access tokens last 1 hour, refresh tokens 30 days.
 
 ### Voice transactions
 
-`POST /voice/parse` (multipart `audio` + `context`) turns a voice note into transaction **drafts** (nothing is saved). Audio is processed in memory, never stored; logs never contain audio, transcripts or drafts. Throttled per user (10/min, 60/hour; `VOICE_RATE_PER_MIN`, `VOICE_RATE_PER_HOUR` override). Design and contract: `docs/decisions/phase5-voice.md`, `docs/decisions/phase5-voice-server.md`. Manual check against the real provider: `GEMINI_API_KEY=... npm run voice:eval -- memo.m4a` (add `--fake` to test the wiring without a key).
+`POST /voice/parse` (multipart `audio` + `context`) turns a voice note into transaction **drafts** (nothing is saved). Audio is processed in memory, never stored; logs never contain audio, transcripts or drafts. Throttled per user (10/min, 60/hour, 100/day). Design and contract: `docs/decisions/phase5-voice.md`, `docs/decisions/phase5-voice-server.md`; production guards (strict output guard, silence check, in-memory idempotency, concurrency/budget/circuit breaker, `voice.outcome` log line, new error codes): `docs/decisions/phase6-voice-guards.md`. All counters are per process: with several replicas every limit multiplies. Manual check against the real provider: `GEMINI_API_KEY=... npm run voice:eval -- memo.m4a` (add `--fake` to test the wiring without a key).
+
+Accuracy suite over your own recordings (none are committed, they are private): `GEMINI_API_KEY=... npm run voice:suite -- ~/voice-cases` (`--fake` runs without a key). The folder holds pairs `<name>.<m4a|wav|mp3|ogg|webm|aac|flac>` + `<name>.expected.json`, e.g. `{"today":"2026-12-25","drafts":[{"kind":"expense","amount":500,"category":"food","date":"2026-12-01"}]}` (a bare array of drafts also works; `category` and `date` are optional and scored only when present; `date` is the AD date). It prints per-field accuracy, exact matches, rejects by error code (`VOICE_BAD_OUTPUT` = the guard discarded the result), p50/p95 latency. No transcripts are printed.
 
 ### Database schema in production (`DB_SYNC=false`)
 

@@ -36,6 +36,7 @@ export interface RawTransaction {
   fundedByPrevious?: unknown;
   note?: unknown;
   confidence?: unknown;
+  amountNotInTranscript?: boolean; // set by voice.guard.ts only (the guard rebuilds items, so a model cannot set it)
 }
 
 export interface RawVoiceOutput {
@@ -44,6 +45,12 @@ export interface RawVoiceOutput {
   noisy?: unknown;
   truncated?: boolean; // set by the provider (e.g. finishReason MAX_TOKENS)
   transactions?: unknown;
+  /** Provider facts (never model text), set by the parser; read by the guard and the outcome log. */
+  meta?: {
+    finishReason?: string;
+    blocked?: boolean;
+    usage?: { prompt?: number; output?: number; total?: number };
+  };
 }
 
 export interface VoiceDraft {

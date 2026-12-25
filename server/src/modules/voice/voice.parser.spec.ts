@@ -2,7 +2,9 @@ import {
   GatewayTimeoutException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { GeminiVoiceParser } from './voice.parser';
+import { VoiceBadOutput } from './voice.guard';
+import { VoiceBusyException } from './voice.gate';
+import { GeminiVoiceParser, kindOf } from './voice.parser';
 
 const ctx = {
   today: '2026-12-25',
@@ -87,33 +89,69 @@ describe('GeminiVoiceParser', () => {
         json: async () => ({ error: { message: `secret ${KEY} detail` } }),
         body: null,
       },
+      'server',
     ],
-    ['HTTP 429', { ok: false, status: 429, body: null }],
-    [
-      'empty candidates',
-      {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          candidates: [],
-          promptFeedback: { blockReason: 'SAFETY' },
-        }),
-        body: null,
-      },
-    ],
-    ['non-JSON text', ok('not json at all {')],
-    ['JSON array', ok('[1,2]')],
-  ])('%s -> 503 VOICE_PROVIDER_ERROR without leaking', async (_n, resp) => {
+    ['HTTP 400', { ok: false, status: 400, body: null }, 'client'],
+  ])('%s -> 503 VOICE_PROVIDER_ERROR without leaking', async (_n, resp, kind) => {
     const f = jest.fn().mockResolvedValue(resp);
     const err: any = await new GeminiVoiceParser(KEY, 'm', f as any)
       .parse(input)
       .catch((e) => e);
     expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect(kindOf(err)).toBe(kind);
     expect(err.getResponse()).toEqual({
       message: expect.any(String),
       code: 'VOICE_PROVIDER_ERROR',
     });
     expect(JSON.stringify(err.getResponse())).not.toMatch(/secret|AIza/);
+  });
+
+  it('HTTP 429 (quota) -> 503 VOICE_BUSY with Retry-After, not a generic provider error', async () => {
+    const f = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: () => '17' },
+      json: async () => ({ error: { message: `quota ${KEY}` } }),
+    });
+    const err: any = await new GeminiVoiceParser(KEY, 'm', f as any).parse(input).catch((e) => e);
+    expect(err).toBeInstanceOf(VoiceBusyException);
+    expect(err.getResponse()).toMatchObject({ code: 'VOICE_BUSY', retryAfter: 17 });
+    expect(kindOf(err)).toBe('quota');
+    expect(JSON.stringify(err.getResponse())).not.toContain(KEY);
+    const noHeader: any = await new GeminiVoiceParser(KEY, 'm', jest.fn().mockResolvedValue({ ok: false, status: 429, body: null }) as any)
+      .parse(input)
+      .catch((e) => e);
+    expect(noHeader.retryAfter).toBe(60);
+  });
+
+  it.each([
+    ['empty candidates', { ok: true, status: 200, json: async () => ({ candidates: [] }) }, 'empty'],
+    [
+      'blocked prompt',
+      { ok: true, status: 200, json: async () => ({ candidates: [], promptFeedback: { blockReason: 'SAFETY' } }) },
+      'blocked',
+    ],
+    ['non-JSON text', ok('not json at all {'), 'malformed'],
+    ['truncated JSON', ok('{"transcript":"a', { finishReason: 'MAX_TOKENS' }), 'truncated'],
+    ['JSON array', ok('[1,2]'), 'structure'],
+  ])('%s -> VoiceBadOutput (guard family, not a provider error)', async (_n, resp, reason) => {
+    const f = jest.fn().mockResolvedValue(resp);
+    const err: any = await new GeminiVoiceParser(KEY, 'm', f as any).parse(input).catch((e) => e);
+    expect(err).toBeInstanceOf(VoiceBadOutput);
+    expect(err.reason).toBe(reason);
+  });
+
+  it('exposes finishReason and token usage as meta (model cannot override it)', async () => {
+    const f = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"transcript":"a","transactions":[],"meta":{"blocked":true}}' }] }, finishReason: 'STOP' }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 15 },
+      }),
+    });
+    const out = await new GeminiVoiceParser(KEY, 'm', f as any).parse(input);
+    expect(out.meta).toEqual({ finishReason: 'STOP', blocked: false, usage: { prompt: 10, output: 5, total: 15 } });
   });
 
   it('network error -> 503, no message leak', async () => {
