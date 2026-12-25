@@ -61,3 +61,12 @@ Saved rows carry only the note text the user sees; no audio, transcript, `ref` o
 `fvm flutter test`: 362 passed (295 before), 1 skipped (pre-existing). New: `test/voice_logic_test.dart` (context builder, parsing of untrusted answers, the owner's 4-transaction golden example end to end, save + undo, error mapping, status cache/gating, consent, multipart wire format incl. 401 replay with the same key and no 5xx retry, file lifecycle) and `test/voice_widgets_test.dart` (recorder sheet states, permission states, cap, interruption, backgrounding, cancel/abort, every error, consent flow, Profile switch, add-sheet mic placement, Home `+`, review: edit/untick/warnings/force-pick/transfer/suggestion/swipe/discard/undo, no overflow at 320x568 and 1.5x text in light and dark). `fvm flutter build apk --debug` succeeds.
 
 **Not verified (no device, no real server, no iOS build):** the real microphone, the system permission dialogs, audio quality/size of the real encoder, behaviour during a real phone call, the iOS Info.plist key and `record_ios`, `permission_handler` on iOS, and the end-to-end call against the real `/voice/*` endpoints (tests fake the server against the contract). Wallet/Budget tabs reload after a voice save via the same `_version` bump as the add sheet; Undo after leaving the screen deletes the rows but does not itself trigger that bump (those tabs refresh on their next visit/sync).
+
+## Amendment: record WAV, not AAC (2026-12-25)
+
+First real recording on the Android phone (17 s AAC-LC in an m4a, 32 kbps) was rejected by Gemini with
+"the file or media data is empty, corrupted, or malformed", whatever mime type was sent (audio/mp4, aac, m4a, mpeg).
+ffmpeg decodes the same file with "Input buffer exhausted" errors (damaged AAC packets from the device encoder), and
+the same audio converted to WAV transcribed correctly (Nepali + English, amounts right).
+Decision: the app records 16 kHz mono 16-bit WAV. Cost: 32 KB/s, so the 180 s cap is ~5.8 MB, under the server's 6 MiB limit.
+Server still accepts m4a/mp3/etc for other clients.

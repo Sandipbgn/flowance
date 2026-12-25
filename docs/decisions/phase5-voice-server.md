@@ -10,7 +10,7 @@ Implements the server side of `phase5-voice.md` (contract unchanged; see "Contra
 - **Audio type = claimed Content-Type AND magic bytes, and they must agree.** The provider MIME is derived from the sniffed bytes, never from the client. mp4/m4a and raw AAC are treated as one family (recorders mislabel them).
 - **Duration.** Parsed from headers for WAV and MP4/M4A (`mvhd`); over `VOICE_MAX_SECONDS` (+2 s slack) is `413 VOICE_TOO_LARGE`. For mp3/ogg/aac/webm/flac we rely on the byte cap (6 MiB is ~6 min at 128 kbps, so a long compressed recording can pass); the client must enforce the 180 s cap while recording (the status endpoint gives it `maxSeconds`) and the prompt keeps the model bounded anyway.
 - **Throttle: 10/min and 60/hour per user**, in memory, counting every attempt (valid or not). A call costs real money (audio tokens) so it is far tighter than the global 120/min; 10/min lets a user retry after a bad take, 60/hour caps abuse at roughly one 3-minute memo per minute. The Nest throttler only supports one named limit per route here, hence a small dedicated guard. Per-process counters: with several replicas the limit multiplies (documented `ponytail:` in code).
-- **No `Idempotency-Key`.** The interceptor stores the response in the DB; for this endpoint that would persist the transcript, against V3 ("audio and transcript never stored"). The endpoint has no side effects (drafts only), so a retry just repeats a provider call, and the throttle bounds the cost.
+- **No `Idempotency-Key` in the DB table (amended by `phase6-voice-guards.md`: an in-memory 2-minute cache now honours the header).** The interceptor stores the response in the DB; for this endpoint that would persist the transcript, against V3 ("audio and transcript never stored"). The endpoint has no side effects (drafts only), so a retry just repeats a provider call, and the throttle bounds the cost.
 - **Body-free logs.** Only HTTP status/finish reason of the provider is logged. Unexpected provider exceptions are converted to `503 VOICE_PROVIDER_ERROR` inside the service (the global filter logs `ex.stack` for 5xx, and a stack's message could embed request data; the e2e "logs never contain..." test caught exactly this). Validation errors list property names only, never values. The request logger never reads bodies.
 - **Provider call.** Node `fetch`, key only in `x-goog-api-key`, 60 s `AbortController`, `redirect:'error'`, provider bodies never returned or logged. Failures: non-2xx / blocked / empty / non-JSON -> 503, abort -> 504.
 - **Schema.** Flat per-transaction object with enums for `kind`, `dateCalendar`, `relativeDate`; everything nullable except `kind`/`amount`. The model reports *what was said* (`day`, `month` as number or name, `year`, `relativeDate`), plus booleans `categoryGuessed`, `accountGuessed`, `amountUnclear`, `fundedByPrevious`, `noisy`. It never produces a date and never emits our warning codes: warnings are derived in code from those facts, so a model cannot forge or omit them wholesale. The schema is a hint; `sanitise()` re-validates every field.
@@ -37,3 +37,24 @@ Relative words first; `same_as_previous` copies the previous draft's resolved da
 
 ## Not verified (no key available)
 The real Gemini response shape was coded against the docs only. Fields relied on: request `systemInstruction`, `contents[].parts[].inlineData{mimeType,data}`, `generationConfig.{responseMimeType,responseSchema,temperature,maxOutputTokens}` (OpenAPI-subset schema with uppercase types and `nullable`/`enum`); response `candidates[0].content.parts[].text` (a JSON string), `candidates[0].finishReason` (`MAX_TOKENS`), `promptFeedback.blockReason`. Also unverified: that the default model id `gemini-2.5-flash` is still served and accepts `audio/mp4`/`audio/webm`/`audio/aac`; accuracy on the real memo (`npm run voice:eval`). Truncated output (`MAX_TOKENS`) usually breaks the JSON and so surfaces as 503, not as partial drafts.
+
+## Amendment: default model (2026-12-25)
+
+First live call with a real key: `gemini-2.5-flash` answered HTTP 404 ("no longer available to new users").
+`/models` lists many newer ids, but with this key only `gemini-3.5-flash` accepted `generateContent` (others returned 404).
+Default is now `gemini-3.5-flash` (still overridable with `VOICE_MODEL`).
+
+Memo result (noisy Nepali + English, 91 s, ~26 s latency): all four amounts, kinds, categories (lend, food, salary) and
+Bikram Sambat dates (15/15/16/17 -> AD 2026-12-01/01/02/03) correct. One miss, repeated on a second run:
+"rent" (3,000 paid out of the 10,000) was heard as "ऋण" (loan) and suggested as "loan repayment". The review screen
+lets the user fix it; revisit with a prompt hint or a Pro model if/when one is callable.
+Latency is ~26 s, so the app's timeout/wait UI matters.
+
+## Amendment: system prompt rewrite (2026-12-25)
+
+The first real run heard "rent" as ऋण (loan). The prompt now: states the working order (listen, transcribe, split into events,
+re-check amounts), keeps loanwords in Latin script, names look-alike traps, defines direction of money for lend/borrow/repay
+verbs, lists Nepali number words (सय, हजार, लाख, डेढ, अढाई, साढे) and self-corrections, skips plans/questions, gives a small
+food/rent/bills/transport vocabulary, spells out BS/AD and relative-date rules, and has no worked examples on purpose: people phrase things in many styles and examples bias the model toward one phrasing. It also avoids naming the one word that failed in our memo (no overfitting to a single sample); the look-alike rule is generic.
+Schema and field names are unchanged (69 voice tests pass). Not yet measured against the real model: the free-tier
+quota was exhausted. When quota is back, rerun `npm run voice:eval` on the memo and compare the rent line and amounts.
