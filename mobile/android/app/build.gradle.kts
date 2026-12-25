@@ -15,7 +15,7 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.syntaxkitchen.flowance"
+    namespace = "com.syntaxkitchen.flowancee"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
 
@@ -31,7 +31,7 @@ android {
 
     defaultConfig {
         // Before publishing to the Play Store pick a final id (changing it later installs as a new app).
-        applicationId = "com.syntaxkitchen.flowance"
+        applicationId = "com.syntaxkitchen.flowancee"
         minSdk = 23 // EncryptedSharedPreferences (flutter_secure_storage) needs API 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

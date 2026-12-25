@@ -25,7 +25,7 @@ Personal-finance app. `mobile/` Flutter (offline-first, sqflite, provider), `ser
 - Voice: `lib/core/voice/` (recorder is 16 kHz mono WAV because the phone's AAC was rejected by Gemini; queue, autosave, notify) and `lib/screens/voice/`. Drafts are never saved without review, except the 24-hour auto-save of safe drafts.
 - History: `lib/core/local/tx_history.dart`; every transaction write goes through `LocalStore` so the log row is in the same SQLite transaction. Reverts are logged, not erased.
 - Pinned for Flutter 3.24: `connectivity_plus 6.0.5`, `record 6.0.0` with `record_android 1.3.3` override. Bump only with the Flutter version.
-- Application id `com.syntaxkitchen.flowance`. Do not change after release.
+- Application id `com.syntaxkitchen.flowancee`. Do not change after release.
 - Debug builds may use http; release builds require https (`SecureHttp`).
 
 ## Server architecture
