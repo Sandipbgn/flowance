@@ -19,12 +19,12 @@ class FakeExpenses implements ExpenseRepository {
   @override
   Future<List<Expense>> getExpenses({ExpenseCategory? category, DateTime? startDate, DateTime? endDate, double? minAmount, double? maxAmount, String? searchTerm}) async => List.of(items);
   @override
-  Future<bool> deleteExpense(String id) async {
+  Future<bool> deleteExpense(String id, {String source = 'manual', String? batchId}) async {
     deleted.add(id);
     return items.length != items.where((e) => e.id != id).length;
   }
   @override
-  Future<Expense?> createExpense(Expense e) async {
+  Future<Expense?> createExpense(Expense e, {String source = 'manual', String? batchId}) async {
     created.add(e);
     items.add(e);
     return e;
@@ -32,7 +32,7 @@ class FakeExpenses implements ExpenseRepository {
   @override
   Future<Expense?> getExpenseById(String id) async => items.where((e) => e.id == id).firstOrNull;
   @override
-  Future<Expense?> updateExpense(Expense e) async => e;
+  Future<Expense?> updateExpense(Expense e, {String source = 'manual', String? batchId}) async => e;
 }
 
 class FakeIncomes implements IncomeRepository {
@@ -40,7 +40,7 @@ class FakeIncomes implements IncomeRepository {
   final List<Income> created = [];
   FakeIncomes([List<Income>? items]) : items = items ?? [];
   @override
-  Future<Income> createIncome(Income i) async {
+  Future<Income> createIncome(Income i, {String source = 'manual', String? batchId}) async {
     created.add(i);
     items.add(i);
     return i;
@@ -50,9 +50,9 @@ class FakeIncomes implements IncomeRepository {
   @override
   Future<Income?> getIncomeById(String id) async => items.where((i) => i.id == id).firstOrNull;
   @override
-  Future<Income?> updateIncome(Income i) async => i;
+  Future<Income?> updateIncome(Income i, {String source = 'manual', String? batchId}) async => i;
   @override
-  Future<bool> deleteIncome(String id) async => items.remove(items.where((i) => i.id == id).firstOrNull);
+  Future<bool> deleteIncome(String id, {String source = 'manual', String? batchId}) async => items.remove(items.where((i) => i.id == id).firstOrNull);
 }
 
 class FakeTransfers implements TransferRepository {

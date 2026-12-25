@@ -40,7 +40,7 @@ class _EmptyBudgets implements BudgetRepository {
 class _SlowIncomes extends FakeIncomes {
   final gate = Completer<void>();
   @override
-  Future<Income> createIncome(Income i) async {
+  Future<Income> createIncome(Income i, {String source = 'manual', String? batchId}) async {
     await gate.future;
     return super.createIncome(i);
   }

@@ -9,13 +9,13 @@ class UnifiedExpenseRepository implements ExpenseRepository {
   UnifiedExpenseRepository({LocalExpenseRepository? localRepo}) : local = localRepo ?? LocalExpenseRepository();
 
   @override
-  Future<Expense?> createExpense(Expense expense) async {
-    return local.createExpense(expense);
+  Future<Expense?> createExpense(Expense expense, {String source = 'manual', String? batchId}) async {
+    return local.createExpense(expense, source: source, batchId: batchId);
   }
 
   @override
-  Future<bool> deleteExpense(String id) async {
-    return local.deleteExpense(id);
+  Future<bool> deleteExpense(String id, {String source = 'manual', String? batchId}) async {
+    return local.deleteExpense(id, source: source, batchId: batchId);
   }
 
   @override
@@ -43,7 +43,7 @@ class UnifiedExpenseRepository implements ExpenseRepository {
   }
 
   @override
-  Future<Expense?> updateExpense(Expense expense) async {
-    return local.updateExpense(expense);
+  Future<Expense?> updateExpense(Expense expense, {String source = 'manual', String? batchId}) async {
+    return local.updateExpense(expense, source: source, batchId: batchId);
   }
 }

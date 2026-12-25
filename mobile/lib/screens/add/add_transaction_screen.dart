@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../profile/activity_log_screen.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/local/local_attachment_repository.dart';
@@ -693,6 +694,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                         decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
                         child: FittedBox(fit: BoxFit.scaleDown, child: Text('$_added added', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
                       )
+                    : _editing && !_transfer && _editingId != null
+                    ? _GlassButton(
+                        key: const ValueKey('tx_history'),
+                        icon: Icons.history,
+                        label: 'History',
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ActivityLogScreen(txId: _editingId))))
                     : null,
               ),
             ),

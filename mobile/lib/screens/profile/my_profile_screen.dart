@@ -17,6 +17,7 @@ import '../../widgets/sync_chip.dart';
 import '../sync/sync_screen.dart' show syncSubtitle;
 import '../voice/voice_setting_row.dart';
 import 'account_actions.dart';
+import 'activity_log_screen.dart';
 import 'profile_header.dart';
 import 'profile_sheets.dart';
 import 'profile_stats.dart';
@@ -214,6 +215,12 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               gap,
               SettingsGroup(title: 'Data', children: [
                 SettingsRow(icon: Icons.ios_share, color: slate, title: 'Export my data', subtitle: _exporting ? 'Preparing your file…' : 'Share all transactions on this phone as a CSV file', onTap: _export),
+                SettingsRow(
+                    icon: Icons.history,
+                    color: slate,
+                    title: 'Activity log',
+                    subtitle: 'See recent changes and undo them',
+                    onTap: () => nav.push(MaterialPageRoute(builder: (_) => const ActivityLogScreen()))),
                 const SizedBox(height: 8),
                 SettingsRow(icon: Icons.delete_outline, title: 'Delete account and data', subtitle: 'Permanently erases your account from our servers', color: red, onTap: () => showDeleteAccount(context)),
               ]),

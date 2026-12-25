@@ -17,7 +17,7 @@ class LocalExpenseRepository implements ExpenseRepository {
   static String _day(DateTime d) => d.toIso8601String().split('T').first;
 
   @override
-  Future<Expense?> createExpense(Expense expense) async {
+  Future<Expense?> createExpense(Expense expense, {String source = 'manual', String? batchId}) async {
     final String id = expense.id.isNotEmpty ? expense.id : uuid.v4();
     final now = DateTime.now();
     await _store.create(specExpense, {
@@ -32,12 +32,12 @@ class LocalExpenseRepository implements ExpenseRepository {
       'accountId': expense.accountId,
       'createdAt': expense.createdAt.toIso8601String(),
       'updatedAt': expense.updatedAt.toIso8601String(),
-    });
+    }, source: source, batchId: batchId);
     return expense.copyWith(id: id, createdAt: expense.createdAt, updatedAt: now);
   }
 
   @override
-  Future<bool> deleteExpense(String id) => _store.remove(specExpense, id);
+  Future<bool> deleteExpense(String id, {String source = 'manual', String? batchId}) => _store.remove(specExpense, id, source: source, batchId: batchId);
 
   @override
   Future<Expense?> getExpenseById(String id) async {
@@ -92,7 +92,7 @@ class LocalExpenseRepository implements ExpenseRepository {
   }
 
   @override
-  Future<Expense?> updateExpense(Expense expense) async {
+  Future<Expense?> updateExpense(Expense expense, {String source = 'manual', String? batchId}) async {
     final updated = expense.copyWith(updatedAt: DateTime.now());
     final ok = await _store.update(specExpense, updated.id, {
       'amount': updated.amount,
@@ -104,7 +104,7 @@ class LocalExpenseRepository implements ExpenseRepository {
       'note': updated.note,
       'accountId': updated.accountId,
       'updatedAt': updated.updatedAt.toIso8601String(),
-    });
+    }, source: source, batchId: batchId);
     return ok ? updated : null;
   }
 

@@ -506,6 +506,7 @@ class SyncEngine with WidgetsBindingObserver {
       }
       await t.delete('outbox');
       await t.delete('sync_state');
+      await t.delete('tx_history'); // local change log belongs to the account being cleared
       await clearCurrencySnapshot(t);
     });
     dataVersion.value++;

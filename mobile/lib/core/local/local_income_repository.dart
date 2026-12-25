@@ -27,11 +27,11 @@ class LocalIncomeRepository implements IncomeRepository {
       };
 
   @override
-  Future<Income> createIncome(Income income) async {
+  Future<Income> createIncome(Income income, {String source = 'manual', String? batchId}) async {
     final now = DateTime.now();
     final id = income.id.isNotEmpty ? income.id : const Uuid().v4();
     final created = Income.fromJson({...income.toJson(), 'id': id, 'createdAt': now.toIso8601String(), 'updatedAt': now.toIso8601String()});
-    await _store.create(specIncome, {'id': id, ..._cols(created), 'createdAt': now.toIso8601String()});
+    await _store.create(specIncome, {'id': id, ..._cols(created), 'createdAt': now.toIso8601String()}, source: source, batchId: batchId);
     return created;
   }
 
@@ -62,11 +62,11 @@ class LocalIncomeRepository implements IncomeRepository {
   }
 
   @override
-  Future<Income?> updateIncome(Income income) async {
+  Future<Income?> updateIncome(Income income, {String source = 'manual', String? batchId}) async {
     final updated = Income.fromJson({...income.toJson(), 'updatedAt': DateTime.now().toIso8601String()});
-    return await _store.update(specIncome, updated.id, _cols(updated)) ? updated : null;
+    return await _store.update(specIncome, updated.id, _cols(updated), source: source, batchId: batchId) ? updated : null;
   }
 
   @override
-  Future<bool> deleteIncome(String id) => _store.remove(specIncome, id);
+  Future<bool> deleteIncome(String id, {String source = 'manual', String? batchId}) => _store.remove(specIncome, id, source: source, batchId: batchId);
 }

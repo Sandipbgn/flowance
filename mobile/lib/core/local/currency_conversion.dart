@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 import '../sync/outbox.dart';
+import 'package:uuid/uuid.dart';
 import 'entity_specs.dart';
+import 'tx_history.dart';
 
 /// Server limit for every money field (DTOs: @Max(1_000_000_000), 2 decimals), in cents.
 const kMaxCents = 100000000000;
@@ -248,6 +250,7 @@ class CurrencyConversion {
       final total = (await loadPreview(db, now: clock)).counts.total;
       var done = 0, changed = 0;
       final per = <String, int>{};
+      final batchId = const Uuid().v4(); // one history batch per conversion run
       await db.transaction((t) async {
         await clearCurrencySnapshot(t);
         for (final tab in _tabs) {
@@ -269,6 +272,9 @@ class CurrencyConversion {
                   {'entity': tab.spec.entity, 'entityId': r['id'], 'oldValues': jsonEncode(before), 'convertedAt': stamp});
               final row = (await t.query(tab.spec.table, where: 'id = ?', whereArgs: [r['id']])).first;
               await Outbox.append(t, entity: tab.spec.entity, id: r['id'] as String, op: 'update', payload: tab.spec.toData(row));
+              if (tracksHistory(tab.spec)) {
+                await TxHistory.log(t, tab.spec, r['id'] as String, 'update', before: r, after: row, source: 'currency', batchId: batchId, now: clock);
+              }
               changed++;
               per[tab.spec.entity] = (per[tab.spec.entity] ?? 0) + 1;
             }
@@ -289,6 +295,7 @@ class CurrencyConversion {
           'rowCount': changed,
         });
       });
+      await TxHistory.prune(db, now: clock);
       onProgress?.call(1);
       Outbox.notifyChanged();
       return ConversionResult(
@@ -315,6 +322,7 @@ class CurrencyConversion {
       if (info == null) return null;
       final stamp = (now ?? DateTime.now()).toIso8601String();
       var restored = 0, skipped = 0;
+      final batchId = const Uuid().v4();
       await db.transaction((t) async {
         for (final s in await t.query('currency_snapshot_rows')) {
           final spec = specsByEntity[s['entity']]!;
@@ -328,6 +336,13 @@ class CurrencyConversion {
           await t.update(spec.table, old, where: 'id = ?', whereArgs: [id]);
           final row = (await t.query(spec.table, where: 'id = ?', whereArgs: [id])).first;
           await Outbox.append(t, entity: spec.entity, id: id, op: 'update', payload: spec.toData(row));
+          if (tracksHistory(spec)) {
+            // Logged as a revert of the conversion entry, so the activity log shows it as already undone.
+            final open = await t.query('tx_history',
+                columns: ['id'], where: "txId = ? AND source = 'currency' AND action = 'update' AND revertedBy IS NULL", whereArgs: [id], orderBy: 'id DESC', limit: 1);
+            final newId = await TxHistory.log(t, spec, id, 'revert', before: cur.first, after: row, source: 'currency', batchId: batchId);
+            if (open.isNotEmpty) await t.update('tx_history', {'revertedBy': newId}, where: 'id = ?', whereArgs: [open.first['id']]);
+          }
           restored++;
         }
         await clearCurrencySnapshot(t);
