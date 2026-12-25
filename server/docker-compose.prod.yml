@@ -58,6 +58,11 @@ services:
       UPLOAD_DIR: /data/uploads
       # Number of reverse-proxy hops in front (client IP for rate limits comes from X-Forwarded-For). 0 = none (direct), 1 = one proxy such as Caddy.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # Voice transactions: empty GEMINI_API_KEY = feature off.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      VOICE_MODEL: ${VOICE_MODEL:-gemini-2.5-flash}
+      VOICE_MAX_SECONDS: ${VOICE_MAX_SECONDS:-180}
+      VOICE_MAX_BYTES: ${VOICE_MAX_BYTES:-6291456}
     volumes:
       - flowance_uploads:/data/uploads
     # The image HEALTHCHECK (GET /health) applies here.

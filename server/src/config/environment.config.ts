@@ -65,7 +65,28 @@ function uploadDir(): string {
   return v;
 }
 
+/** Voice transactions (phase 5). No GEMINI_API_KEY = feature off. Values are never logged. */
+function intEnv(name: string, def: number, min: number, max: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return def;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  return n;
+}
+function voiceModel(): string {
+  const v = process.env.VOICE_MODEL?.trim() || 'gemini-2.5-flash';
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(v)) throw new Error('VOICE_MODEL must be a plain model id such as gemini-2.5-flash');
+  return v;
+}
+const voice = {
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || undefined,
+  model: voiceModel(),
+  maxSeconds: intEnv('VOICE_MAX_SECONDS', 180, 5, 600),
+  maxBytes: intEnv('VOICE_MAX_BYTES', 6 * 1024 * 1024, 64 * 1024, 25 * 1024 * 1024),
+};
+
 export const environment = {
+  voice,
   uploadDir: uploadDir(),
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS, prod),
   jwtIssuer: 'flowance',

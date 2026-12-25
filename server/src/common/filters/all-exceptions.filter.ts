@@ -26,11 +26,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const res = http.getResponse();
     let status = 500;
     let message: string | string[] = 'Internal server error';
+    let code: string | undefined;
 
     if (ex instanceof HttpException) {
       status = ex.getStatus();
       const body = ex.getResponse();
       message = typeof body === 'string' ? body : ((body as any).message ?? ex.message);
+      if (typeof (body as any)?.code === 'string') code = (body as any).code; // machine-readable code from coded()
     } else if (ex instanceof QueryFailedError) {
       const hit = PG[(ex as any).driverError?.code];
       if (hit) [status, message] = hit;
@@ -45,6 +47,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
     else if (ex instanceof QueryFailedError) this.log.warn(`rid=${requestId} db ${(ex as any).driverError?.code} ${(ex as any).driverError?.constraint ?? ''}`);
 
     if (res.headersSent) return;
-    res.status(status).json({ statusCode: status, error: STATUS_CODES[status], message, requestId });
+    res.status(status).json({ statusCode: status, error: STATUS_CODES[status], ...(code && { code }), message, requestId });
   }
 }

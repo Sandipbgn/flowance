@@ -83,9 +83,16 @@ Set `NODE_ENV=production` and these environment variables (see `docker-compose.p
 | `UPLOAD_DIR` | **yes** | Absolute path where attachment (bill photo) bytes are stored. In compose it is `/data/uploads` on the `flowance_uploads` volume; back that volume up with the DB (`docker run --rm -v flowance_uploads:/d -v $PWD:/b alpine tar czf /b/uploads.tgz -C /d .`). Dev/test default to `./uploads` / a temp dir. |
 | `DB_SYNC` | no | Schema auto-sync is **off** in production. Set `DB_SYNC=true` for the one deploy that changes entities, then set it back to `false`. |
 | `TRUST_PROXY_HOPS` | no | Reverse-proxy hops in front of the API (see `src/common/security/trust-proxy.ts`). |
+| `GEMINI_API_KEY` | no | Turns on voice transactions (`/voice/*`). Absent = feature off (`GET /voice/status` says `enabled:false`, `POST /voice/parse` is a 503). Audio is sent to Google's Gemini API. Never logged. |
+| `VOICE_MODEL` | no | Gemini model id, default `gemini-2.5-flash`. |
+| `VOICE_MAX_SECONDS`, `VOICE_MAX_BYTES` | no | Recording caps, default 180 s / 6 MiB (6291456). |
 | `BIND` | no | Host interface for the API port. Default `127.0.0.1`: put a TLS reverse proxy in front. |
 
 Sessions: `POST /auth/logout` and a password change revoke every access and refresh token of that user. Access tokens last 1 hour, refresh tokens 30 days.
+
+### Voice transactions
+
+`POST /voice/parse` (multipart `audio` + `context`) turns a voice note into transaction **drafts** (nothing is saved). Audio is processed in memory, never stored; logs never contain audio, transcripts or drafts. Throttled per user (10/min, 60/hour; `VOICE_RATE_PER_MIN`, `VOICE_RATE_PER_HOUR` override). Design and contract: `docs/decisions/phase5-voice.md`, `docs/decisions/phase5-voice-server.md`. Manual check against the real provider: `GEMINI_API_KEY=... npm run voice:eval -- memo.m4a` (add `--fake` to test the wiring without a key).
 
 ### Database schema in production (`DB_SYNC=false`)
 

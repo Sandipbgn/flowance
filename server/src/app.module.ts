@@ -23,6 +23,7 @@ import { MetaModule } from './modules/meta/meta.module';
 import { GoalsModule } from './modules/goals/goals.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
+import { VoiceModule } from './modules/voice/voice.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 @Module({
@@ -50,6 +51,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     GoalsModule,
     SyncModule,
     AttachmentsModule,
+    VoiceModule,
   ],
   controllers: [AppController],
   providers: [
