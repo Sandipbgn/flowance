@@ -1,25 +1,22 @@
-# flowance
+# Flowance mobile
 
-A new Flutter project.
+Flutter app (Android and iOS). Offline first: everything is stored in SQLite and synced to the API when online.
+Project overview: `../README.md`. Decisions: `../docs/decisions/`.
 
-## Getting Started
+## Develop
 
-This project is a starting point for a Flutter application.
+```
+fvm flutter pub get
+fvm flutter analyze && fvm flutter test
+fvm flutter run --dart-define=API_BASE_URL=http://<your-computer-ip>:3200
+```
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Hot reload from another terminal: start with `--pid-file=run.pid`, then `kill -USR1 $(cat run.pid)` (reload) or `kill -USR2 $(cat run.pid)` (restart).
 
 ## Local-first architecture
 
-This mobile app follows a local-first approach: the primary data store is local (SQLite via `sqflite`).
-Network sync will be added as an optional feature in future (e.g., for paid plans or multi-device sync).
-To try the local-only flow, run the app without starting the server.
+The primary data store is local (SQLite via `sqflite`, schema v10). Changes go through an outbox and sync with the server
+(`/sync/push`, `/sync/pull`, last-writer-wins). Design: `../docs/OFFLINE_FIRST.md`. The app is fully usable without the server.
 
 ### Important packages
 - `sqflite` & `path_provider` - local database
@@ -32,7 +29,20 @@ To try the local-only flow, run the app without starting the server.
 
 ### Developer notes
 - Add new entities using the repository pattern to keep a consistent local-first flow.
-- Implement `Remote[Entity]Repository` and `SyncService` when introducing server sync.
+- Schema changes are additive `if (oldVersion < N)` blocks in `db_provider.dart`, repeated in `onCreate`.
+- Every expense/income write goes through `LocalStore`, which also writes the change-history row in the same transaction.
+
+## Voice entry
+
+Long-press the + button (or tap the mic in the add sheet). The app records 16 kHz mono WAV, sends it to `POST /voice/parse`, and
+shows editable drafts; nothing is saved until you confirm. Offline, the recording waits on the phone and is processed later;
+the Home banner asks you to review it, and valid drafts are auto-saved 24 hours after they are ready. The mic only shows when the
+server reports voice as enabled (`GEMINI_API_KEY` set). Code: `lib/core/voice/`, `lib/screens/voice/`.
+
+## Activity log
+
+Profile > Data > Activity log lists every change to expenses and income made on this phone and lets you revert one entry or a
+whole batch (a voice note, a currency conversion). Code: `lib/core/local/tx_history.dart`.
 
 
 ## Run on a phone (development)
@@ -67,7 +77,7 @@ Plain `http://` only works in debug builds. Release builds must use an `https://
 
 ## Features that depend on the phone
 
-- **App lock** (Settings, Security): fingerprint, face or the phone's PIN when the app opens or returns after 30 seconds away. Needs a screen lock set on the phone.
+- **App lock** (Profile, Security): fingerprint, face or the phone's PIN when the app opens or returns after 30 seconds away. Needs a screen lock set on the phone.
 - **Daily reminder** (Preferences, Summary reminders): a local notification at 8 pm. Android 13+ asks for notification permission when you turn it on.
 - Notifications from the server (budget alerts, summaries) appear inside the app, under the bell. There is no push service.
 
