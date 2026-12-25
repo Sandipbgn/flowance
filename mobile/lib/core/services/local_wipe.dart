@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import '../local/db_provider.dart';
 import '../repositories/attachment_files.dart' show deleteAttachmentFiles;
+import '../voice/voice_files.dart' show deleteVoiceFiles;
 import 'export_service.dart' show deleteExportFiles;
 import 'secure_store.dart';
 
@@ -27,4 +28,5 @@ Future<void> wipeLocalData() async {
   });
   await step(deleteExportFiles);
   await step(deleteAttachmentFiles);
+  await step(deleteVoiceFiles);
 }

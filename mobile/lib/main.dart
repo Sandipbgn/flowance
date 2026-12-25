@@ -30,6 +30,9 @@ import 'core/services/app_lock_service.dart';
 import 'core/services/reminder_service.dart';
 import 'core/services/export_service.dart' show deleteExportFiles;
 import 'core/services/secure_http.dart';
+import 'core/voice/voice_files.dart' show deleteVoiceFiles;
+import 'core/voice/voice_recorder.dart' show SystemMicPermission;
+import 'core/voice/voice_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +50,8 @@ void main() async {
   try {
     await deleteExportFiles();
   } catch (_) {}
+  // A recording left behind by a crash or a kill must not stay on the phone either.
+  await deleteVoiceFiles();
 
   // Initialize services. SecureHttp throws here (release only) if the API URL is not https.
   final secureHttp = SecureHttp();
@@ -59,6 +64,7 @@ void main() async {
   final appLock = AppLockService();
   await appLock.load(); // before runApp so a locked app never flashes its content
   final reminders = ReminderService();
+  final voiceService = VoiceService(financeApi, permission: SystemMicPermission());
   final syncService = SyncService(api: apiClient, auth: authService);
   // Ensure local DB is initialized
   await DBProvider().database;
@@ -80,6 +86,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => preferencesService),
         ChangeNotifierProvider(create: (_) => appLock),
         Provider(create: (_) => reminders),
+        ChangeNotifierProvider(create: (_) => voiceService),
         Provider(create: (_) => syncService),
         Provider<SyncEngine>(create: (_) => syncService.engine),
         Provider<IncomeRepository>(create: (_) => LocalIncomeRepository()),

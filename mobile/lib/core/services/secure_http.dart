@@ -10,7 +10,10 @@ class ApiException implements Exception {
 
   /// Server's `Retry-After` (seconds) when it sent one.
   final Duration? retryAfter;
-  ApiException(this.status, this.message, {this.retryAfter});
+
+  /// Machine-readable `code` of the server's error body (e.g. `VOICE_DISABLED`), when there is one.
+  final String? code;
+  ApiException(this.status, this.message, {this.retryAfter, this.code});
   @override
   String toString() => 'ApiException($status): $message';
 }
@@ -44,6 +47,7 @@ class SecureHttp {
     List<int>? bodyBytes, // raw payload (attachment upload); the caller sets Content-Type in [headers]
     String? token,
     Duration? timeout,
+    Future<void>? abort, // completes = cancel this request now (voice upload); the send then throws a ClientException
   }) async {
     if (!path.startsWith('/')) throw ArgumentError('path must start with /');
     final uri = Uri.parse('${_base.toString().replaceAll(RegExp(r'/+$'), '')}$path')
@@ -51,7 +55,8 @@ class SecureHttp {
     if (uri.scheme != _base.scheme || uri.host != _base.host || uri.port != _base.port || uri.userInfo.isNotEmpty) {
       throw StateError('Request would leave the configured API host');
     }
-    final req = http.Request(method, uri)
+    final http.Request req = abort == null ? http.Request(method, uri) : http.AbortableRequest(method, uri, abortTrigger: abort);
+    req
       ..followRedirects = false
       ..headers.addAll({
         'Accept': 'application/json',

@@ -12,7 +12,7 @@ dependencies:
   
   # Core packages
   cupertino_icons: ^1.0.5
-  http: ^1.1.0
+  http: ^1.5.0 # AbortableRequest (cancel a running upload)
   intl: ^0.18.1
   logging: ^1.2.0
   provider: ^6.0.5
@@ -38,6 +38,14 @@ dependencies:
   # Bill photos. Pinned: 1.1.2 is the last line that builds on Flutter 3.24 (7.x of the old plugin broke Gradle).
   image_picker: 1.1.2
   crypto: ^3.0.3 # sha256 of attachment bytes (already a transitive dependency)
+  # Voice notes (microphone). Pinned exact; see docs/decisions/phase5-voice-mobile.md.
+  record: 6.0.0
+  permission_handler: 11.3.1 # microphone permission state (denied vs permanently denied) and the way to the system settings
+
+# record 6.0.0 + record_android 1.3.3: from 1.4.0 on the Android plugin reads `flutter.compileSdkVersion`, which the Gradle setup
+# of Flutter 3.24 does not provide (build fails). Remove this override together with a Flutter upgrade (>= 3.29).
+dependency_overrides:
+  record_android: 1.3.3
 
 dev_dependencies:
   flutter_test:

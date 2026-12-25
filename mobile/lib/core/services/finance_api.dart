@@ -1,4 +1,6 @@
+import 'dart:convert' show jsonEncode;
 import '../json_safe.dart';
+import '../voice/voice_models.dart';
 import 'api_client.dart';
 import '../constants/api_constants.dart';
 
@@ -124,4 +126,19 @@ class FinanceApi {
 
   // Built-in currency list: [{code, symbol, decimals, name}]
   Future<List<Json>> currencies() async => _list(await _api.get(ApiConstants.currencies));
+
+  // Voice notes: GET /voice/status, POST /voice/parse (docs/decisions/phase5-voice.md). Nothing here is ever logged.
+  Future<VoiceStatus> voiceStatus() async => VoiceStatus.fromJson(_obj(await _api.get(ApiConstants.voiceStatus)));
+
+  /// [audio] is an m4a (AAC) recording; [context] comes from `buildVoiceContext`. [abort] completing cancels the upload.
+  Future<VoiceResult> voiceParse({required List<int> audio, required Map<String, dynamic> context, Future<void>? abort}) async =>
+      VoiceResult.fromJson(_obj(await _api.postMultipart(
+        ApiConstants.voiceParse,
+        fields: {'context': jsonEncode(context)},
+        fileField: 'audio',
+        fileName: 'voice.m4a',
+        contentType: 'audio/mp4',
+        bytes: audio,
+        abort: abort,
+      )));
 }

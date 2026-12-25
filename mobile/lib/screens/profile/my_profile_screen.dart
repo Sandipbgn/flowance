@@ -15,6 +15,7 @@ import '../../widgets/currency_change_sheet.dart';
 import '../../widgets/settings_widgets.dart';
 import '../../widgets/sync_chip.dart';
 import '../sync/sync_screen.dart' show syncSubtitle;
+import '../voice/voice_setting_row.dart';
 import 'account_actions.dart';
 import 'profile_header.dart';
 import 'profile_sheets.dart';
@@ -161,6 +162,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
               gap,
               SettingsGroup(title: 'App', children: [
                 SettingsRow(icon: Icons.tune, title: 'Preferences', subtitle: 'Currency, reminders and alerts', onTap: () => nav.pushNamed(AppRoutes.preferences)),
+                const VoiceSettingRow(),
                 SettingsRow(icon: Icons.category_outlined, title: 'Categories', subtitle: 'Add, edit and reorder', onTap: () => nav.pushNamed(AppRoutes.manageCatalog)),
                 SettingsRow(icon: Icons.notifications_outlined, title: 'Notifications', onTap: () => nav.pushNamed(AppRoutes.notifications)),
                 _syncRow(nav),

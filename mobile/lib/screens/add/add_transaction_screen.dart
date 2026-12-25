@@ -11,6 +11,8 @@ import '../../core/repositories/income_repository.dart';
 import '../../core/repositories/transfer_repository.dart';
 import '../../core/services/last_account.dart';
 import '../../core/services/preferences_service.dart';
+import '../../core/voice/voice_service.dart';
+import '../voice/voice_entry.dart';
 import '../../models/account_model.dart';
 import '../../models/catalog_models.dart';
 import '../../models/expense_model.dart';
@@ -22,6 +24,16 @@ import '../../widgets/date_sheet.dart';
 import '../../widgets/responsive_frame.dart';
 import '../../widgets/ui.dart';
 import 'add_form_logic.dart';
+
+/// Review-screen hand-off: what the add form edits for one voice draft, and what it returns on Done (ids, not names, for accounts).
+class DraftPrefill {
+  final bool income, transfer;
+  final double amount;
+  final String? category, accountId, fromId, toId; // accountId: Expense/Income account; fromId/toId: Transfer
+  final DateTime date;
+  final String note;
+  const DraftPrefill({this.income = false, this.transfer = false, required this.amount, this.category, this.accountId, this.fromId, this.toId, required this.date, this.note = ''});
+}
 
 /// One-screen add form for an expense or an income.
 /// Continue = save and stay (amount and note cleared; date, category and account stay) so a run of entries is fast.
@@ -36,17 +48,21 @@ class AddTransactionScreen extends StatefulWidget {
 
   /// Opens a new entry on the Transfer side (Wallet tab shortcut).
   final bool startAsTransfer;
-  const AddTransactionScreen({super.key, this.income = false, this.expenseId, this.incomeData, this.transferData, this.startAsTransfer = false});
+
+  /// Voice review: edit one drafted transaction. Nothing is saved; Done pops the edited [DraftPrefill] (Close pops null).
+  final DraftPrefill? prefill;
+  const AddTransactionScreen({super.key, this.income = false, this.expenseId, this.incomeData, this.transferData, this.startAsTransfer = false, this.prefill});
 
   @override
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
 }
 
 class _AddTransactionScreenState extends State<AddTransactionScreen> {
-  late bool _income = widget.income || widget.incomeData != null;
+  late bool _income = widget.income || widget.incomeData != null || (widget.prefill?.income ?? false);
   String? _editingId;
   DateTime? _createdAt;
-  late bool _transfer = widget.transferData != null || widget.startAsTransfer;
+  late bool _transfer = widget.transferData != null || widget.startAsTransfer || (widget.prefill?.transfer ?? false);
+  bool get _drafting => widget.prefill != null;
   bool get _editing => widget.expenseId != null || widget.incomeData != null || widget.transferData != null;
   // One account selector (expense: Account, income: Received in); Transfer needs a From and a To.
   List<Account> _accounts = [];
@@ -76,8 +92,8 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   List<String> get _cats => _income ? _incomeCats : _expenseCats;
   List<String> get _catHist => _income ? _incHist : _expHist;
   List<String> get _accHist => _income ? _incAccHist : _expAccHist;
-  String _sig() => '$_amount|$_category|$_legacyMethod|$_date|${_note.text.trim()}|$_accountId|$_fromId|$_toId';
-  bool get _dirty => _att.dirty || (_editing ? (_snapshot != null && _snapshot != _sig()) : (_amount != '0' || _note.text.trim().isNotEmpty));
+  String _sig() => '$_income|$_transfer|$_amount|$_category|$_legacyMethod|$_date|${_note.text.trim()}|$_accountId|$_fromId|$_toId';
+  bool get _dirty => _att.dirty || ((_editing || _drafting) ? (_snapshot != null && _snapshot != _sig()) : (_amount != '0' || _note.text.trim().isNotEmpty));
   double get _value => double.tryParse(_amount) ?? 0;
   bool get _canSave => !_saving && (_transfer ? validateTransfer(fromId: _fromId, toId: _toId, amount: _value) == null : _value > 0 && _category != null);
   bool get _canTransfer => activeAccounts(_accounts).length >= 2 || (_editing && _transfer);
@@ -87,12 +103,14 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     super.initState();
     _category = _cats.first;
     _init();
+    context.read<VoiceService?>()?.refresh(); // mic visibility: cached for minutes, never blocks the form
   }
 
   Future<void> _init() async {
     await _loadAccounts();
     await _loadCatalog();
     await _loadForEdit();
+    _applyPrefill();
     await _loadHistory();
   }
 
@@ -213,6 +231,26 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     });
   }
 
+  void _applyPrefill() {
+    final p = widget.prefill;
+    if (p == null || !mounted) return;
+    setState(() {
+      _amountCtl.text = p.amount <= 0 ? '' : (p.amount == p.amount.roundToDouble() ? p.amount.toInt().toString() : p.amount.toStringAsFixed(2));
+      final c = p.category;
+      if (c != null && !_cats.contains(c)) _cats.add(c);
+      _category = c;
+      _date = DateTime(p.date.year, p.date.month, p.date.day);
+      _note.text = p.note;
+      if (p.transfer) {
+        _fromId = p.fromId;
+        _toId = p.toId;
+      } else {
+        _accountId = p.accountId;
+      }
+      _snapshot = _sig();
+    });
+  }
+
   Future<void> _loadHistory() async {
     List<String> expC = [], expA = [], incC = [], incA = [];
     final repo = context.read<ExpenseRepository>();
@@ -261,7 +299,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     setState(() {
       _expenseCats = exp;
       _incomeCats = inc;
-      if (!_cats.contains(_category) && !_editing) _category = _cats.isEmpty ? null : _cats.first;
+      if (!_cats.contains(_category) && !_editing && !_drafting) _category = _cats.isEmpty ? null : _cats.first;
     });
   }
 
@@ -281,7 +319,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       _lastCat[_income] = _category;
       _income = income;
       final back = _lastCat[income];
-      _category = back != null && _cats.contains(back) ? back : (_cats.isEmpty ? null : _cats.first);
+      _category = back != null && _cats.contains(back) ? back : (_cats.isEmpty || _drafting ? null : _cats.first); // a draft makes the user choose
     });
   }
 
@@ -299,7 +337,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     await Navigator.of(context).pushNamed(AppRoutes.manageCatalog);
     if (!mounted) return;
     await _loadCatalog();
-    if (mounted && !_cats.contains(_category) && !_editing) setState(() => _category = _cats.isEmpty ? null : _cats.first);
+    if (mounted && !_cats.contains(_category) && !_editing && !_drafting) setState(() => _category = _cats.isEmpty ? null : _cats.first);
   }
 
   Future<void> _moreCategories() async {
@@ -323,7 +361,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('Discard this entry?'),
-          content: Text(_editing ? 'Your changes to this transaction will be lost.' : 'The amount you entered has not been saved.'),
+          content: Text(_editing || _drafting ? 'Your changes to this transaction will be lost.' : 'The amount you entered has not been saved.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep editing')),
             TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Discard')),
@@ -333,7 +371,12 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       if (discard != true || !mounted) return;
     }
     await _att.discard();
-    if (mounted) Navigator.of(context).pop(_added > 0);
+    if (mounted) Navigator.of(context).pop(_drafting ? null : _added > 0);
+  }
+
+  Future<void> _voice() async {
+    final saved = await startVoiceEntry(context);
+    if (saved > 0 && mounted) Navigator.of(context).pop(true); // lists reload; the typed-in form is left behind on purpose
   }
 
   Future<void> _pickDate() async {
@@ -439,6 +482,22 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   }
 
   Future<void> _save() async {
+    if (_drafting) {
+      if (!_canSave) return;
+      final note = _note.text.trim();
+      Navigator.of(context).pop(DraftPrefill(
+        income: _income && !_transfer,
+        transfer: _transfer,
+        amount: _value,
+        category: _transfer ? null : _category,
+        accountId: _accountId,
+        fromId: _fromId,
+        toId: _toId,
+        date: _date,
+        note: note,
+      ));
+      return;
+    }
     if (await _commit() && mounted) Navigator.of(context).pop(true);
   }
 
@@ -626,7 +685,9 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               width: _kBarSide,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: _added > 0
+                child: _added == 0 && !_editing && !_drafting && (context.watch<VoiceService?>()?.available ?? false)
+                    ? _GlassButton(key: const ValueKey('voice_mic'), icon: Icons.mic_none_rounded, label: 'Add by voice', onTap: _voice)
+                    : _added > 0
                     ? Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                         decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
@@ -700,7 +761,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
           Text('Date', style: label),
           const SizedBox(height: 8),
           _dateRow(prefs),
-          if (_date.isBefore(_today()))
+          if (_date.isBefore(_today()) && !_drafting)
             Padding(padding: const EdgeInsets.only(top: 6), child: Text('New entries keep this date until you change it.', style: Theme.of(context).textTheme.bodySmall)),
           if (!_transfer) ...[
             const SizedBox(height: 16),
@@ -715,7 +776,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(hintText: _transfer ? 'e.g. Cash to bank' : (_income ? 'e.g. December salary' : 'e.g. Lunch with team'), counterText: ''),
           ),
-          if (!_transfer) ...[
+          if (!_transfer && !_drafting) ...[
             const SizedBox(height: 16),
             AttachmentField(controller: _att),
           ],
@@ -757,7 +818,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               ),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Row(children: [
-                  if (!_editing) ...[
+                  if (!_editing && !_drafting) ...[
                     Expanded(child: OutlinedButton(onPressed: canSave ? _continue : null, child: const Text('Continue'))),
                     const SizedBox(width: 10),
                   ],
@@ -766,11 +827,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                       onPressed: canSave ? _save : null,
                       child: _saving
                           ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                          : Text(_editing ? 'Save changes' : 'Save'),
+                          : Text(_drafting ? 'Done' : (_editing ? 'Save changes' : 'Save')),
                     ),
                   ),
                 ]),
-                if (!_editing && !typing) ...[
+                if (!_editing && !_drafting && !typing) ...[
                   const SizedBox(height: 6),
                   Text('Continue saves this one and keeps the date for the next.', style: Theme.of(context).textTheme.labelSmall, textAlign: TextAlign.center),
                 ],
@@ -807,7 +868,7 @@ class _GlassButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _GlassButton({required this.icon, required this.label, required this.onTap});
+  const _GlassButton({super.key, required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) => Semantics(

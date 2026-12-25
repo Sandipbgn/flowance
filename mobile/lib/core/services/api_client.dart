@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import 'auth_service.dart';
@@ -71,14 +72,21 @@ class ApiClient {
     if (res.statusCode == 401 && await auth.refreshSession(staleToken: usedToken)) {
       res = await _send(method, path, query, encoded, key);
     }
+    return _decode(res);
+  }
+
+  dynamic _decode(http.Response res) {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       var message = 'Request failed (${res.statusCode})';
+      String? code;
       try {
-        final m = (jsonDecode(res.body) as Map)['message'];
+        final body = jsonDecode(res.body) as Map;
+        final m = body['message'];
         if (m != null) message = m is List ? m.join(', ') : '$m';
+        if (body['code'] is String) code = body['code'] as String;
       } catch (_) {}
       final ra = int.tryParse(res.headers['retry-after'] ?? '');
-      throw ApiException(res.statusCode, message, retryAfter: ra != null && ra >= 0 ? Duration(seconds: ra) : null);
+      throw ApiException(res.statusCode, message, retryAfter: ra != null && ra >= 0 ? Duration(seconds: ra) : null, code: code);
     }
     if (res.body.isEmpty) return null;
     try {
@@ -86,6 +94,42 @@ class ApiClient {
     } on FormatException {
       throw ApiException(res.statusCode, 'Unexpected response from server');
     }
+  }
+
+  /// multipart/form-data POST: text [fields] and one file. NOT retried automatically (a voice upload is slow and costs
+  /// money on the server; the user retries), but a 401 still refreshes the session once and replays. One Idempotency-Key
+  /// per call. [abort] completing cancels the transfer. The body never leaves memory except to the configured host.
+  Future<dynamic> postMultipart(
+    String path, {
+    required Map<String, String> fields,
+    required String fileField,
+    required String fileName,
+    required String contentType,
+    required List<int> bytes,
+    Duration timeout = const Duration(seconds: 90),
+    Future<void>? abort,
+  }) async {
+    final boundary = 'flowance-${_uuid.v4()}';
+    final body = BytesBuilder(copy: false);
+    void text(String s) => body.add(utf8.encode(s));
+    for (final e in fields.entries) {
+      text('--$boundary\r\nContent-Disposition: form-data; name="${e.key}"\r\n\r\n${e.value}\r\n');
+    }
+    text('--$boundary\r\nContent-Disposition: form-data; name="$fileField"; filename="$fileName"\r\nContent-Type: $contentType\r\n\r\n');
+    body.add(bytes);
+    text('\r\n--$boundary--\r\n');
+    final payload = body.takeBytes();
+    final key = _uuid.v4();
+    Future<http.Response> go() => _http.send('POST', path,
+        bodyBytes: payload,
+        token: auth.token,
+        timeout: timeout,
+        abort: abort,
+        headers: {'Content-Type': 'multipart/form-data; boundary=$boundary', 'Idempotency-Key': key});
+    final usedToken = auth.token;
+    var res = await go();
+    if (res.statusCode == 401 && await auth.refreshSession(staleToken: usedToken)) res = await go();
+    return _decode(res);
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) => request('GET', path, query: query);

@@ -38,6 +38,10 @@ class ApiConstants {
   static const String transfers = '/transfers';
   static const String currencies = '/meta/currencies';
 
+  // Voice notes (phase 5)
+  static const String voiceStatus = '/voice/status';
+  static const String voiceParse = '/voice/parse';
+
   // Budget endpoints
   static const String budgets = '/budgets';
   static const String budgetById = '/budgets/'; // Append budget ID

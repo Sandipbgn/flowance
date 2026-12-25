@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:provider/provider.dart';
 import '../core/constants/app_theme.dart';
 import '../core/routes/app_router.dart';
@@ -6,6 +7,8 @@ import '../core/services/auth_service.dart';
 import '../core/services/preferences_service.dart';
 import '../core/services/reminder_service.dart';
 import '../core/services/sync_service.dart';
+import '../core/voice/voice_service.dart';
+import 'voice/voice_entry.dart';
 import 'budget/budget_overview_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'insights/insights_screen.dart';
@@ -53,8 +56,17 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _version++);
   }
 
+  /// Long-press on +: record a voice note straight away (the mic in the add sheet does the same).
+  Future<void> _addByVoice() async {
+    final voice = context.read<VoiceService?>();
+    if (voice == null || !voice.available) return;
+    final saved = await startVoiceEntry(context);
+    if (saved > 0 && mounted) setState(() => _version++);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final voice = context.watch<VoiceService?>();
     final pages = <Widget>[
       DashboardScreen(key: const ValueKey('home'), onSeeAll: () => _go(1)),
       const InsightsScreen(key: ValueKey('insight')),
@@ -85,15 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
       extendBody: true,
       appBar: bar,
       body: IndexedStack(index: _tab, children: pages),
-      floatingActionButton: SizedBox(
-        width: 62,
-        height: 62,
-        child: FloatingActionButton(
-          tooltip: 'Add transaction',
-          onPressed: _add,
-          child: const Icon(Icons.add, size: 32),
-        ),
-      ),
+      floatingActionButton: AddFab(onAdd: _add, onVoice: voice?.available ?? false ? _addByVoice : null),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: BottomAppBar(
         notchMargin: 7,
@@ -136,4 +140,28 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The docked +. Tap adds a transaction; long-press (and the screen-reader action "Add by voice") starts a voice note when
+/// [onVoice] is set. The FAB's own tooltip is long-press too, so the label is a Semantics label instead.
+class AddFab extends StatelessWidget {
+  final VoidCallback onAdd;
+  final VoidCallback? onVoice;
+  const AddFab({super.key, required this.onAdd, this.onVoice});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: 'Add transaction',
+        customSemanticsActions: {if (onVoice != null) const CustomSemanticsAction(label: 'Add by voice'): onVoice!},
+        child: GestureDetector(
+          key: const ValueKey('fab_long_press'),
+          onLongPress: onVoice,
+          child: SizedBox(
+            width: 62,
+            height: 62,
+            child: FloatingActionButton(onPressed: onAdd, child: const Icon(Icons.add, size: 32)),
+          ),
+        ),
+      );
 }
