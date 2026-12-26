@@ -70,7 +70,7 @@ Plain `http://` only works in debug builds. Release builds must use an `https://
    ```
 3. Build (obfuscated; keep `build/symbols` to read crash reports):
    ```
-   fvm flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define=API_BASE_URL=https://api.yourdomain.com
+   fvm flutter build apk --release --obfuscate --split-debug-info=build/symbols --dart-define=API_BASE_URL=https://flowanceeapi.syntaxkitchen.com
    ```
    Without `key.properties` the build still works but is signed with the debug key and must not be published.
 4. The application id is `com.syntaxkitchen.flowancee` (Android and iOS). Android ids cannot contain hyphens, so Syntax Kitchen is written without one. Do not change it after publishing: a different id installs as a different app.
@@ -86,7 +86,7 @@ Plain `http://` only works in debug builds. Release builds must use an `https://
 
 ```
 fvm flutter build apk --release \
-  --dart-define=API_BASE_URL=https://api.example.com \
+  --dart-define=API_BASE_URL=https://flowanceeapi.syntaxkitchen.com \
   --obfuscate --split-debug-info=build/symbols
 ```
 - The app refuses to start a release build whose `API_BASE_URL` is not `https://` (`SecureHttp`).
